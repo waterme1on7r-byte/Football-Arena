@@ -137,6 +137,15 @@ function makePane(s) {
   paintAudio();
   const mb = mk("", "Make this the main pane", () => { mainId = mainId === s.id ? null : s.id; render(); }, ICON_MAIN); mb.classList.add("mainBtn");
   bar.append(t, a, spk, vol, mb,
+    mk("▶", "Open in Arena Player", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      let message;
+      try { message = await arena.openPlayer(s.id); }
+      catch { message = "Couldn’t capture this video. Try another stream or pane."; }
+      finally { button.disabled = false; }
+      if (message) alert(FA_I18N.t(message));
+    }),
     mk("↻", "Reload", () => arena.reload(s.id)),
     mk("⛶", "Maximize", () => { maxId = maxId === s.id ? null : s.id; render(); }),
     mk("✕", "Close", () => toggle(s.id)));

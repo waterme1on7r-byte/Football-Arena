@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Football Arena Player</title>
+  <link rel="stylesheet" href="player.css">
+  <script src="translations.js" defer></script>
+  <script src="player-translations.js" defer></script>
+  <script src="player.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>Football Arena Player</strong>
+    <button id="airplay" hidden>AirPlay</button>
+    <button id="float">Picture in Picture</button>
+    <button id="maximize" aria-label="Maximize" title="Maximize">⛶</button>
+    <button id="close" aria-label="Close" title="Close">×</button>
+  </header>
+  <main>
+    <video autoplay playsinline disablepictureinpicture></video>
+    <p id="status" role="status"></p>
+  </main>
+  <footer>
+    <button id="play" aria-label="Pause" title="Pause">Ⅱ</button>
+    <button id="mute" aria-label="Mute" title="Mute">♫</button>
+    <input id="volume" type="range" min="0" max="1" step=".01" aria-label="Volume">
+  </footer>
+</body>
+</html>
