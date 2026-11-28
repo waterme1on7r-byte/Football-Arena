@@ -1,5 +1,6 @@
 package app.footballarena.mobile
 
+import android.view.KeyEvent
 import android.webkit.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,6 +56,46 @@ class ExtraTvNavigationTest {
                 assertEquals("www.extrabet2113.com", android.net.Uri.parse(page.url).host)
                 assertTrue(page.url!!.contains("value=a%26b"))
                 assertEquals(0, mobileRequests)
+            }
+        }
+    }
+
+    @Test fun androidTvPageScrollsWithDpad() {
+        InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("football-arena", 0).edit().clear()
+            .putBoolean("languageChosen", true).putBoolean("restore", false).putString("dpiMode", "off").commit()
+        val loaded = CountDownLatch(1)
+        lateinit var page: WebView
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                field("leanback").setBoolean(activity, true)
+                page = MainActivity::class.java.getDeclaredMethod("createPage").apply { isAccessible = true }.invoke(activity) as WebView
+                page.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        loaded.countDown()
+                    }
+                }
+                @Suppress("UNCHECKED_CAST") val pages = field("pages").get(activity) as MutableMap<String, WebView>
+                pages["tv-scroll-test"] = page
+                field("selectedKey").set(activity, "tv-scroll-test")
+                field("browser").set(activity, page)
+                MainActivity::class.java.getDeclaredMethod("renderPages").apply { isAccessible = true }.invoke(activity)
+                page.loadDataWithBaseURL(
+                    "https://tv-scroll.test/",
+                    "<html><body style='margin:0'><div style='height:3000px'>Long page</div></body></html>",
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
+            assertTrue("The test page should load", loaded.await(15, TimeUnit.SECONDS))
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                assertTrue(page.requestFocus())
+                page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                assertTrue("DPAD down should scroll the selected page", page.scrollY > 0)
             }
         }
     }

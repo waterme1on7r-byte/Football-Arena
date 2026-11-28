@@ -5,7 +5,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.*
@@ -19,6 +21,7 @@ import java.util.concurrent.Executors
 import androidx.webkit.ProxyController
 import androidx.webkit.ProxyConfig
 import androidx.webkit.WebViewFeature
+import kotlin.math.roundToInt
 
 private data class Site(val id: String, val name: String, val url: String, val quick: Boolean = false, val custom: Boolean = false)
 
@@ -82,7 +85,6 @@ class MainActivity : Activity() {
         updateDpi(true)
     }
     private var leanback = false
-    private var tvFocusSeeded = false
     private val bg = Color.rgb(11, 15, 20)
     private val panel = Color.rgb(18, 25, 35)
     private val gold = Color.rgb(246, 196, 81)
@@ -263,18 +265,7 @@ class MainActivity : Activity() {
         quickButton.addView(quickLabel("⌄", 16f).apply { setPadding(dp(6), 0, 0, 0) })
         siteRow.addView(quickButton, LinearLayout.LayoutParams(-2, dp(if (leanback) 44 else 36)).apply { marginStart = dp(10) })
         root.addView(siteRow)
-        browser = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.loadsImagesAutomatically = true
-            configureBrowser(this)
-            settings.userAgentString = settings.userAgentString.replace("; wv", "")
-            webViewClient = pageClient
-            webChromeClient = videoClient(this)
-            setDownloadListener { url, _, _, _, _ -> try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { toast("Cannot open this download") } }
-        }
+        browser = createPage()
         buildStage(root)
     }
 
@@ -411,10 +402,10 @@ class MainActivity : Activity() {
 
     /** Give a remote a real starting point.  Touch devices keep their normal focus behavior. */
     private fun seedTvFocus() {
-        if (!leanback || tvFocusSeeded || isFinishing) return
+        if (!leanback || isFinishing || currentFocus?.isShown == true) return
         val first = dpiButton.takeIf { it.isShown && it.isEnabled }
             ?: findFocusable(root)
-        if (first?.requestFocus() == true) tvFocusSeeded = true
+        first?.requestFocus()
     }
 
     private fun findFocusable(view: View): View? {
@@ -451,7 +442,7 @@ class MainActivity : Activity() {
             val url = page.url?.takeIf { it.startsWith("http") } ?: pendingNavigations[page] ?: pageSites[key]?.url ?: return@forEach
             val label = android.net.Uri.parse(url).host ?: url
             val chip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = controlBackground(true); tag = "user-content" }
-            chip.addView(headerButton(label) { selectedKey = key; browser = page; renderPages(); renderSiteBar() }.apply { setTextColor(bg); setBackgroundColor(Color.TRANSPARENT); maxWidth = dp(180) })
+            chip.addView(headerButton(label) { selectedKey = key; browser = page; renderPages(); renderSiteBar(); focusTvPage(page) }.apply { setTextColor(bg); setBackgroundColor(Color.TRANSPARENT); maxWidth = dp(180) })
             chip.addView(headerButton("+") { saveTemporarySite(key, url) }.apply { contentDescription = AppStrings.t("Save site"); setTextColor(bg); setBackgroundColor(Color.TRANSPARENT) })
             listBar.addView(chip, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
         }
@@ -472,7 +463,7 @@ class MainActivity : Activity() {
         val existing = pages[site.id]
         if (existing != null) {
             browser = existing
-            renderSiteBar(); renderPages()
+            renderSiteBar(); renderPages(); focusTvPage(existing)
             return
         }
         if (!pages.containsKey(site.id)) {
@@ -484,10 +475,81 @@ class MainActivity : Activity() {
         browser = pages[site.id]!!
         selected = site.id
         status.text = "Loading ${site.name}…"
-        renderSiteBar(); renderPages()
+        renderSiteBar(); renderPages(); focusTvPage(browser)
     }
 
-    private fun createPage(): WebView = WebView(this).apply {
+    private fun focusTvPage(page: WebView) {
+        if (!leanback) return
+        page.post {
+            if (page === browser && page.isShown && fullVideo == null) page.requestFocus()
+        }
+    }
+
+    private fun selectPane(key: String, page: WebView) {
+        if (selectedKey == key && browser === page) return
+        selectedKey = key
+        browser = page
+        renderSiteBar()
+        applyAudio()
+    }
+
+    private inner class PaneWebView : WebView(this@MainActivity) {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            // Preserve Chromium's native pointer click, drag and touch gestures.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+            return super.onTouchEvent(event)
+        }
+
+        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked != MotionEvent.ACTION_SCROLL ||
+                !event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+                return super.onGenericMotionEvent(event)
+            }
+            requestFocus()
+            // Chromium can scroll nested page content under the pointer.
+            if (super.onGenericMotionEvent(event)) return true
+            val dy = -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val dx = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            return scrollViewport(dx, dy, dp(48))
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (!leanback || !hasFocus() || !event.hasNoModifiers() ||
+                event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+
+            // Keep native link selection, OK activation and text input inside WebView.
+            if (super.dispatchKeyEvent(event)) return true
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> scrollViewport(0f, -1f, height / 4)
+                KeyEvent.KEYCODE_DPAD_DOWN -> scrollViewport(0f, 1f, height / 4)
+                KeyEvent.KEYCODE_DPAD_LEFT -> scrollViewport(-1f, 0f, width / 4)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> scrollViewport(1f, 0f, width / 4)
+                KeyEvent.KEYCODE_PAGE_UP -> pageUp(false)
+                KeyEvent.KEYCODE_PAGE_DOWN -> pageDown(false)
+                else -> false
+            }
+        }
+
+        private fun scrollViewport(dx: Float, dy: Float, step: Int): Boolean {
+            val x = scrollDelta(dx, step, scrollX, computeHorizontalScrollRange() - width)
+            val y = scrollDelta(dy, step, scrollY, computeVerticalScrollRange() - height)
+            if (x == 0 && y == 0) return false
+            scrollBy(x, y)
+            return true
+        }
+
+        private fun scrollDelta(axis: Float, step: Int, position: Int, limit: Int): Int {
+            if (axis == 0f || step <= 0) return 0
+            val delta = (axis * step).roundToInt()
+            return (position + delta).coerceIn(0, limit.coerceAtLeast(0)) - position
+        }
+    }
+
+    private fun createPage(): WebView = PaneWebView().apply {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isVerticalScrollBarEnabled = true
+        isHorizontalScrollBarEnabled = true
         setBackgroundColor(Color.BLACK)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -530,7 +592,9 @@ class MainActivity : Activity() {
             controls.addView(TextView(this).apply {
                 tag = "user-content"; text = pageSites[key]?.name ?: "Page"; setTextColor(gold); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), 0, dp(12), 0); maxWidth = dp(160); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                isFocusable = true; isFocusableInTouchMode = true; setOnClickListener { selectedKey = key; browser = page; renderSiteBar(); applyAudio() }
+                isFocusable = true; isFocusableInTouchMode = true
+                if (leanback) background = controlBackground(false)
+                setOnClickListener { selectPane(key, page); page.requestFocus() }
             }, LinearLayout.LayoutParams(0, dp(42), 1f))
             val mainButton = button("▣", true) { mainPane = if (mainPane == key) "" else key; renderPages() }.apply { contentDescription = "Toggle main pane" }
             mainButtons[key] = mainButton; controls.addView(mainButton)
@@ -569,7 +633,7 @@ class MainActivity : Activity() {
             errorLabels[page] = errorLabel
             viewport.addView(errorLabel, FrameLayout.LayoutParams(-1, -1))
             container.addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
-            page.setOnFocusChangeListener { _, focused -> if (focused) { selectedKey = key; browser = page; renderSiteBar(); applyAudio() } }
+            page.setOnFocusChangeListener { _, focused -> if (focused) selectPane(key, page) }
             page.visibility = View.VISIBLE
             page.alpha = 1f
             container
@@ -596,7 +660,7 @@ class MainActivity : Activity() {
         automaticRoutes.registerSite(stableId, url)
         browser = pages[selectedKey]!!
         viewSites[browser] = stableId
-        status.text = "Loading…"; renderSiteBar(); renderPages(); loadPage(browser, url)
+        status.text = "Loading…"; renderSiteBar(); renderPages(); loadPage(browser, url); focusTvPage(browser)
     }
     private fun saveTemporarySite(key: String, url: String): ArenaDialog? {
         if (sites.any { it.id == key }) return null
@@ -1195,7 +1259,7 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
-            ) && (currentFocus == null || !currentFocus!!.isShown)) {
+            ) && fullVideo == null && currentFocus?.isShown != true) {
             seedTvFocus()
             return true
         }

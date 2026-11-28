@@ -8,7 +8,7 @@ The GitHub Actions workflow builds a debug APK on pushes and tags. Download `foo
 
 ## Current scope
 
-The Android preview includes live site-list refresh, saved custom sites, add/edit/delete sites, quick access, site import/export, link-health checks, a salted passcode lock, WebView navigation, page sharing, last-page restore, Auto/1/2/3/4-pane layouts, a Main pane, full-screen video, pane mute/volume and focused-pane audio, basic ad-host blocking, and the existing auto-skip script. The desktop-style toolbar and pane controls use larger focusable buttons on TV. Chat is excluded.
+The Android preview includes live site-list refresh, saved custom sites, add/edit/delete sites, quick access, site import/export, link-health checks, a salted passcode lock, WebView navigation, page sharing, last-page restore, Auto/1/2/3/4-pane layouts, a Main pane, full-screen video, pane mute/volume and focused-pane audio, basic ad-host blocking, and the existing auto-skip script. The desktop-style toolbar and pane controls use larger focusable buttons on TV, and the selected page can be scrolled with a remote or pointer device. Chat is excluded.
 
 The native Android UI is adapted from the desktop design; it is not pixel-identical. Full filter-list ad blocking, log export, full settings import/export, and in-app APK updating are still outstanding. Android updates need a persistent signing key; CI debug APKs are for testing, not the final update channel.
 

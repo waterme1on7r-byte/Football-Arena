@@ -1,3 +1,7 @@
+Android 1.8.42 preview
+
+- Improve Android TV page navigation: focus the selected page, scroll it with the D-pad and page keys, and support pointer scrolling with a mouse or touchpad.
+
 Android 1.8.41 preview
 
 - Fix Android TV remote navigation: reliably establish initial DPAD focus and make toolbar controls, site chips, settings tabs, switches, dialogs and the custom PIN keypad focusable from a remote.

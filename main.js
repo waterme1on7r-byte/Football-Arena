@@ -504,7 +504,7 @@ app.whenReady().then(() => {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600, show: false,
     backgroundColor: "#0b0f14", title: "Football Arena", autoHideMenuBar: true,
-    icon: path.join(__dirname, "build", "icon.ico"),
+    ...(process.platform === "win32" ? { icon: path.join(__dirname, "build", "icon.ico") } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   win.maximize();
