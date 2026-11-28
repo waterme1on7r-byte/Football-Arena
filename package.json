@@ -24,6 +24,8 @@
     },
     "files": [
       "main.js",
+      "player.js",
+      "player-preload.js",
       "preload.js",
       "chatpreload.js",
       "adblock.js",

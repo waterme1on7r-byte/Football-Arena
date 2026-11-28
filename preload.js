@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("arena", {
   update: list => ipcRenderer.send("views:update", list),
   navigate: (id, url) => ipcRenderer.send("view:navigate", id, url),
+  openPlayer: id => ipcRenderer.invoke("player:open", id),
   reload: id => ipcRenderer.send("view:reload", id),
   overlay: on => ipcRenderer.send("overlay", !!on),
   exportSites: text => ipcRenderer.invoke("sites:export", text),

@@ -7,6 +7,7 @@ const dpi = require("./dpi");
 const { validateRemote } = require("./remote");
 const cfgmod = require("./settings");
 const updater = require("./updater");
+const { closePlayer, openPlayer } = require("./player");
 let AD_SKIP = "";
 try { AD_SKIP = fs.readFileSync(path.join(__dirname, "adskip.js"), "utf8"); } catch {}
 
@@ -38,6 +39,7 @@ if (PERF === "lite") app.commandLine.appendSwitch("enable-low-end-device-mode");
 const PARTITION = "persist:arena";
 const views = new Map();   // id -> WebContentsView (one real browser view per open site)
 const meta = new Map();    // id -> { failed, popups: [] }
+let playerAudioId = null;
 let win = null, lastList = [], overlay = false, fsId = null, focusedId = null;
 
 // Volume per pane: Electron can only mute a page, so the volume is set on the <video>/<audio> elements inside it
@@ -125,6 +127,7 @@ function createView(id, url) {
 function destroyView(id) {
   const v = views.get(id);
   if (!v) return;
+  closePlayer(v.webContents);
   views.delete(id); meta.delete(id); if (focusedId === id) focusedId = null;
   try { win.contentView.removeChildView(v); } catch {}
   try { v.webContents.close(); } catch {}
@@ -142,7 +145,7 @@ function applyList() {
     if (!v || fsId === it.id) continue;
     v.setBounds({ x: it.x, y: it.y, width: it.width, height: it.height });
     v.setVisible(it.visible && !overlay);
-    v.webContents.setAudioMuted(!it.visible || it.muted || (only && it.id !== foc));
+    v.webContents.setAudioMuted(it.id === playerAudioId || !it.visible || it.muted || (only && it.id !== foc));
     const m = meta.get(it.id);
     if (m && m.vol !== it.volume) { m.vol = it.volume; pushVolume(v.webContents, it.volume); }
     // a page hidden on purpose (another one is maximized) is allowed to slow down
@@ -404,6 +407,17 @@ function applyMinVersion(min) {
 
 // ---- settings: the window asks, main validates, saves and applies ----
 const fromWin = e => win && !win.isDestroyed() && e.sender === win.webContents;
+ipcMain.handle("player:open", async (event, id) => {
+  if (!fromWin(event) || locked || blockedMin) return;
+  const pane = lastList.find(item => item.id === id && item.visible);
+  const view = views.get(id);
+  if (!pane || !view) return;
+  return openPlayer(win, view.webContents, {
+    language: S.language, volume: pane.volume, muted: pane.muted,
+    onReady() { playerAudioId = id; applyList(); },
+    onClose() { if (playerAudioId === id) { playerAudioId = null; applyList(); } },
+  });
+});
 ipcMain.on("settings:get", e => { e.returnValue = pub(); });
 function applySettings(old) {
   if (old.audio.focusOnly !== S.audio.focusOnly) { applyList(); send("pane:focus", S.audio.focusOnly ? effectiveFocus() : null); }
@@ -514,7 +528,7 @@ app.whenReady().then(() => {
     if (fsId && views.get(fsId)) { const [w, h] = win.getContentSize(); views.get(fsId).setBounds({ x: 0, y: 0, width: w, height: h }); }
     if (chatView && chatOpen) chatView.setBounds(chatBounds());
   });
-  win.on("closed", () => { views.clear(); meta.clear(); win = null; });
+  win.on("closed", () => { views.clear(); meta.clear(); win = null; closePlayer(); });
 });
 
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
