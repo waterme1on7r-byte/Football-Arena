@@ -518,8 +518,11 @@ class MainActivity : Activity() {
                 event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 
             // Keep native link selection, OK activation and text input inside WebView.
-            if (super.dispatchKeyEvent(event)) return true
-            return when (event.keyCode) {
+            val beforeX = scrollX
+            val beforeY = scrollY
+            val nativeHandled = super.dispatchKeyEvent(event)
+            if (scrollX != beforeX || scrollY != beforeY) return true
+            val scrollHandled = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> scrollViewport(0f, -1f, height / 4)
                 KeyEvent.KEYCODE_DPAD_DOWN -> scrollViewport(0f, 1f, height / 4)
                 KeyEvent.KEYCODE_DPAD_LEFT -> scrollViewport(-1f, 0f, width / 4)
@@ -528,6 +531,7 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_PAGE_DOWN -> pageDown(false)
                 else -> false
             }
+            return scrollHandled || nativeHandled
         }
 
         private fun scrollViewport(dx: Float, dy: Float, step: Int): Boolean {

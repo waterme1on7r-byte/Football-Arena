@@ -91,6 +91,11 @@ class ExtraTvNavigationTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
                 assertTrue(page.requestFocus())
+                assertTrue("The selected TV page should own focus", page.hasFocus())
+                assertTrue(
+                    "The fixture should be scrollable (view=${page.height}, range=${page.computeVerticalScrollRange()})",
+                    page.computeVerticalScrollRange() > page.height
+                )
                 page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
