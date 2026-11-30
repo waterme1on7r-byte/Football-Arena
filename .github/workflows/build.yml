@@ -1,11 +1,23 @@
-name: Build Windows installer
+name: Football Arena builds
+
 on:
   workflow_dispatch:
+    inputs:
+      android_ui_checks:
+        description: Run the Android emulator UI suite
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ['v*']
+
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: football-arena-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -18,48 +30,75 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: 8.11.1
-      - name: Build Android and Android TV APK
+      - name: Build and test Android and Android TV APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug
-      - uses: actions/upload-artifact@v7
+      - name: Enable emulator acceleration
+        if: inputs.android_ui_checks
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify Android 13 tablet layouts
+        if: inputs.android_ui_checks
+        uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: football-arena-android-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          api-level: 33
+          arch: x86_64
+          profile: pixel_c
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle -p android connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        id: artifact
+        with:
+          name: staging-android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
           if-no-files-found: error
-  build:
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+
+  windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
       - run: npm install
-      - name: Check language migration and catalogs
-        run: node tests/localization.cjs
-      # Normal run (push to main / manual): just build the installer, nothing is published.
+      - run: node tests/localization.cjs
       - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: npm run dist
-      - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: football-arena-installer
-          path: dist/*.exe
-      # Release run (a tag like v1.8.0 that matches "version" in package.json): builds AND publishes the GitHub Release
-      # (installer + latest.yml). Installed apps find it, download it in the background and offer "Restart now".
-      - if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - if: startsWith(github.ref, 'refs/tags/v')
         run: npm run release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        id: artifact
+        with:
+          name: staging-windows
+          path: dist/*.exe
+          retention-days: 1
+          if-no-files-found: error
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+
   macos:
-    needs: build
+    # Keep tagged publishing ordered so both desktop builds use the same release.
+    needs: windows
     runs-on: macos-15-intel
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      # Use upstream's signed-off release binaries. Building from source with
-      # CGO disabled omits Darwin's pcap declarations and fails with undefined pcap* symbols.
       - name: Fetch SpoofDPI v1.5.5 for both Mac CPUs
         shell: bash
         run: |
@@ -67,27 +106,76 @@ jobs:
           base="https://github.com/xvzc/spoofdpi/releases/download/v1.5.5"
           curl -fL "$base/spoofdpi_1.5.5_darwin_x86_64.tar.gz" -o "$RUNNER_TEMP/spoofdpi-x64.tar.gz"
           curl -fL "$base/spoofdpi_1.5.5_darwin_arm64.tar.gz" -o "$RUNNER_TEMP/spoofdpi-arm64.tar.gz"
-          mkdir -p "$RUNNER_TEMP/spoofdpi-x64" "$RUNNER_TEMP/spoofdpi-arm64"
-          tar -xzf "$RUNNER_TEMP/spoofdpi-x64.tar.gz" -C "$RUNNER_TEMP/spoofdpi-x64"
-          tar -xzf "$RUNNER_TEMP/spoofdpi-arm64.tar.gz" -C "$RUNNER_TEMP/spoofdpi-arm64"
-          x64bin="$(find "$RUNNER_TEMP/spoofdpi-x64" -type f -name spoofdpi -print -quit)"
-          arm64bin="$(find "$RUNNER_TEMP/spoofdpi-arm64" -type f -name spoofdpi -print -quit)"
-          test -n "$x64bin" && test -n "$arm64bin"
-          cp "$x64bin" spoofdpi/x64/spoofdpi
-          cp "$arm64bin" spoofdpi/arm64/spoofdpi
-          chmod +x spoofdpi/x64/spoofdpi spoofdpi/arm64/spoofdpi
+          for arch in x64 arm64; do
+            mkdir -p "$RUNNER_TEMP/spoofdpi-$arch"
+            tar -xzf "$RUNNER_TEMP/spoofdpi-$arch.tar.gz" -C "$RUNNER_TEMP/spoofdpi-$arch"
+            binary="$(find "$RUNNER_TEMP/spoofdpi-$arch" -type f -name spoofdpi -print -quit)"
+            test -n "$binary"
+            cp "$binary" "spoofdpi/$arch/spoofdpi"
+            chmod +x "spoofdpi/$arch/spoofdpi"
+          done
       - run: npm install
       - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: npm run dist:mac
-      - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: football-arena-macos
-          path: |
-            dist/*.dmg
-            dist/*.zip
-          if-no-files-found: error
-      - if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - if: startsWith(github.ref, 'refs/tags/v')
         run: npm run release:mac
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify Intel and Apple Silicon slices
+        run: |
+          app="$(find dist -path '*/Contents/MacOS/Football Arena' -type f -print -quit)"
+          test -n "$app"
+          lipo "$app" -verify_arch x86_64 arm64
+      - uses: actions/upload-artifact@v7
+        id: artifact
+        with:
+          name: staging-macos
+          path: dist/*.dmg
+          retention-days: 1
+          if-no-files-found: error
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+
+  bundle:
+    needs: [android, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: staging-*
+          path: staging
+      - name: Collect installers
+        run: |
+          mkdir -p bundle
+          cp staging/staging-windows/*.exe bundle/
+          cp staging/staging-macos/*.dmg bundle/
+          cp staging/staging-android/app-debug.apk bundle/Football-Arena-Android.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Football-Arena-All-Platforms
+          path: bundle/
+          if-no-files-found: error
+      - name: Add Android APK to the same GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" bundle/Football-Arena-Android.apk --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Remove intermediate artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_ARTIFACT: ${{ needs.android.outputs.artifact_id }}
+          WINDOWS_ARTIFACT: ${{ needs.windows.outputs.artifact_id }}
+          MACOS_ARTIFACT: ${{ needs.macos.outputs.artifact_id }}
+        run: |
+          for id in "$ANDROID_ARTIFACT" "$WINDOWS_ARTIFACT" "$MACOS_ARTIFACT"; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done

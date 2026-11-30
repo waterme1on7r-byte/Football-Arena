@@ -9,8 +9,8 @@
     "start": "electron .",
     "dist": "electron-builder --win --x64 --publish never",
     "release": "electron-builder --win --x64 --publish always",
-    "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
-    "release:mac": "electron-builder --mac --x64 --arm64 --publish always"
+    "dist:mac": "electron-builder --mac --universal --publish never",
+    "release:mac": "electron-builder --mac --universal --publish always"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -51,8 +51,12 @@
     },
     "mac": {
       "category": "public.app-category.sports",
-      "target": ["dmg", "zip"],
-      "minimumSystemVersion": "11.0.0"
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "minimumSystemVersion": "11.0.0",
+      "x64ArchFiles": "**/spoofdpi/**/spoofdpi"
     },
     "nsis": {
       "oneClick": false,
