@@ -111,14 +111,14 @@ class ExtraTvNavigationTest {
                 page.getLocationOnScreen(position)
                 activity.window.decorView.getLocationOnScreen(decorPosition)
                 TvCursor::class.java.getDeclaredField("x").apply { isAccessible = true }
-                    .setFloat(cursor, position[0] - decorPosition[0] + page.width / 2f)
+                    .setFloat(cursor, position[0] - decorPosition[0] + page.width - page.resources.displayMetrics.density * 24f)
                 TvCursor::class.java.getDeclaredField("y").apply { isAccessible = true }
-                    .setFloat(cursor, position[1] - decorPosition[1] + page.height / 2f)
-                assertTrue(cursor.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+                    .setFloat(cursor, position[1] - decorPosition[1] + page.height - 1f)
+                assertTrue(cursor.dispatch(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 2)))
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                assertTrue("The TV cursor should scroll the page under it with Down", page.scrollY > 0)
+                assertTrue("Holding Down at the WebView edge should scroll the page", page.scrollY > 0)
             }
         }
     }

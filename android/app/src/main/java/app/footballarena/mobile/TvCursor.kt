@@ -124,10 +124,9 @@ internal class TvCursor(private val window: Window) {
         val dy = when (event.keyCode) { KeyEvent.KEYCODE_DPAD_UP -> -1; KeyEvent.KEYCODE_DPAD_DOWN -> 1; else -> 0 }
         if (dx == 0 && dy == 0) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // A TV remote has no mouse wheel.  When the pointer is over a page, use the
-            // vertical D-pad as a direct page scroll instead of requiring the user to
-            // first push the cursor all the way to the viewport edge.
-            if (dy != 0 && scrollWebPageAtCursor(dy)) return true
+            // Keep all four cursor directions free inside web content.  Vertical D-pad
+            // becomes scrolling only in the visible right-edge scroll rail.
+            if (dy != 0 && scrollWebPageInRail(dy)) return true
             val step = density * when {
                 event.repeatCount > 10 -> 48
                 event.repeatCount > 3 -> 32
@@ -136,25 +135,32 @@ internal class TvCursor(private val window: Window) {
             val nextX = (if (animation?.isRunning == true) targetX else x) + dx * step
             val nextY = (if (animation?.isRunning == true) targetY else y) + dy * step
             val atWindowEdge = nextX < 0 || nextY < 0 || nextX >= decor.width || nextY >= decor.height
-            val atContentEdge = event.repeatCount > 1 && atScrollableEdge(dx, dy, nextX, nextY)
-            if (atWindowEdge || atContentEdge) wheel(dx, dy)
+            val atContentEdge = dx != 0 && event.repeatCount > 1 && atScrollableEdge(dx, dy, nextX, nextY)
+            if ((atWindowEdge && dy == 0) || atContentEdge) wheel(dx, dy)
             if (!atContentEdge) moveTo(nextX, nextY)
         }
         return true
     }
 
-    private fun scrollWebPageAtCursor(direction: Int): Boolean {
-        val target = webViewAt(decor) ?: return false
+    private fun scrollWebPageInRail(direction: Int): Boolean {
+        val target = webViewAtCursor(decor) ?: return false
+        val bounds = Rect()
+        if (!target.getGlobalVisibleRect(bounds)) return false
+        val decorPosition = IntArray(2)
+        decor.getLocationOnScreen(decorPosition)
+        val cursorScreenX = decorPosition[0] + x
+        val railWidth = (density * 52).toInt()
+        if (cursorScreenX < bounds.right - railWidth) return false
         val before = target.scrollY
         target.scrollBy(0, direction * (density * 104).toInt())
         return target.scrollY != before
     }
 
-    private fun webViewAt(view: View): WebView? {
+    private fun webViewAtCursor(view: View): WebView? {
         val bounds = Rect()
-        if (!view.isShown || !view.getGlobalVisibleRect(bounds) || !bounds.contains(x.toInt(), y.toInt())) return null
+        if (!view.isShown || !view.getGlobalVisibleRect(bounds) || !containsCursor(bounds, x.toInt(), y.toInt())) return null
         if (view is ViewGroup) {
-            for (index in view.childCount - 1 downTo 0) webViewAt(view.getChildAt(index))?.let { return it }
+            for (index in view.childCount - 1 downTo 0) webViewAtCursor(view.getChildAt(index))?.let { return it }
         }
         return view as? WebView
     }
@@ -181,18 +187,29 @@ internal class TvCursor(private val window: Window) {
     private fun atScrollableEdge(dx: Int, dy: Int, nextX: Float, nextY: Float): Boolean {
         val sx = x.toInt()
         val sy = y.toInt()
+        val decorPosition = IntArray(2)
+        decor.getLocationOnScreen(decorPosition)
+        val nextScreenX = decorPosition[0] + nextX
+        val nextScreenY = decorPosition[1] + nextY
         val rect = Rect()
         fun hit(view: View): Boolean {
-            if (!view.isShown || !view.getGlobalVisibleRect(rect) || !rect.contains(sx, sy)) return false
+            if (!view.isShown || !view.getGlobalVisibleRect(rect) || !containsCursor(rect, sx, sy)) return false
             if (view is ViewGroup) {
                 for (i in view.childCount - 1 downTo 0) if (hit(view.getChildAt(i))) return true
             }
             if (view !is ScrollView && view !is HorizontalScrollView && view !is WebView) return false
             view.getGlobalVisibleRect(rect)
-            return (dx != 0 && view.canScrollHorizontally(dx) && (nextX < rect.left || nextX >= rect.right)) ||
-                (dy != 0 && view.canScrollVertically(dy) && (nextY < rect.top || nextY >= rect.bottom))
+            return (dx != 0 && view.canScrollHorizontally(dx) && (nextScreenX < rect.left || nextScreenX >= rect.right)) ||
+                (dy != 0 && view.canScrollVertically(dy) && (nextScreenY < rect.top || nextScreenY >= rect.bottom))
         }
         return hit(decor)
+    }
+
+    /** Cursor coordinates are decor-local while visible bounds are screen-global. */
+    private fun containsCursor(bounds: Rect, localX: Int, localY: Int): Boolean {
+        val decorPosition = IntArray(2)
+        decor.getLocationOnScreen(decorPosition)
+        return bounds.contains(decorPosition[0] + localX, decorPosition[1] + localY)
     }
 
     private fun tap() {
@@ -212,7 +229,7 @@ internal class TvCursor(private val window: Window) {
     private fun clickTarget(view: View): View? {
         val bounds = Rect()
         if (!view.isShown || !view.isEnabled || !view.getGlobalVisibleRect(bounds) ||
-            !bounds.contains(x.toInt(), y.toInt())) return null
+            !containsCursor(bounds, x.toInt(), y.toInt())) return null
         if (view is WebView || view is EditText || view is SeekBar) return view
         if (view is ViewGroup) {
             for (index in view.childCount - 1 downTo 0) clickTarget(view.getChildAt(index))?.let { return it }

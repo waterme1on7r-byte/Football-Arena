@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         val density = newBase.resources.configuration.densityDpi
         deviceDensityDpi = density
         layoutScale = scale
-        val context = if (scale == 100) newBase else newBase.createConfigurationContext(Configuration(newBase.resources.configuration).apply {
+        val context = if (scale == 100) newBase else newBase.createConfigurationContext(Configuration().apply {
             densityDpi = (density * scale / 100).coerceAtLeast(1)
         })
         super.attachBaseContext(context)
@@ -120,9 +120,7 @@ class MainActivity : Activity() {
         if (layoutScale == 100) return this
         // Keep website rendering at device density while shrinking the native chrome.
         return ContextThemeWrapper(this, theme).apply {
-            // Preserve the real TV's bounds, locale and UI mode.  A blank Configuration
-            // makes Chromium infer a narrow viewport, which magnifies desktop pages.
-            applyOverrideConfiguration(Configuration(resources.configuration).apply { densityDpi = deviceDensityDpi })
+            applyOverrideConfiguration(Configuration().apply { densityDpi = deviceDensityDpi })
         }
     }
 
@@ -661,6 +659,32 @@ class MainActivity : Activity() {
             }
             val viewport = FrameLayout(this)
             viewport.addView(page, FrameLayout.LayoutParams(-1, -1))
+            if (leanback) {
+                // Deliberately reserve a visible remote-only scroll zone so page content
+                // keeps normal four-direction cursor navigation everywhere else.
+                viewport.addView(TextView(this).apply {
+                    text = "⌃\n\nSCROLL\n\n⌄"
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    textSize = 10f
+                    letterSpacing = .08f
+                    setTextColor(gold)
+                    setPadding(dp(3), dp(8), dp(3), dp(8))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.argb(220, 17, 31, 46))
+                        setStroke(dp(1), Color.rgb(76, 104, 134))
+                        cornerRadius = dp(7).toFloat()
+                    }
+                    contentDescription = "Scroll zone. Use Up and Down to scroll the page."
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                }, FrameLayout.LayoutParams(dp(52), -1, Gravity.END).apply {
+                    topMargin = dp(8)
+                    bottomMargin = dp(8)
+                    marginEnd = dp(5)
+                })
+            }
             val errorLabel = TextView(this).apply {
                 gravity = Gravity.CENTER; setPadding(dp(20), dp(20), dp(20), dp(20)); setBackgroundColor(bg); setTextColor(this@MainActivity.text); textSize = 15f
                 visibility = if (loadErrors.containsKey(page)) View.VISIBLE else View.GONE

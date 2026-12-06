@@ -16,8 +16,9 @@ android {
         applicationId 'app.footballarena.mobile'
         minSdk 23
         targetSdk 35
-        versionCode 1850
-        versionName '1.8.50-android-preview'
+        // Keep Android's install ordering monotonic while presenting the shared product version.
+        versionCode 10000
+        versionName '1.0.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 }
