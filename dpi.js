@@ -17,9 +17,13 @@ function log(msg) {
 const run = (cmd, args) => new Promise(res => deps.execFile(cmd, args, { windowsHide: true }, (err, out) => res({ err, out: String(out || "") })));
 
 function stopChild() { if (child) { const c = child; child = null; try { c.kill(); } catch {} } }
-function stop() {
-  stopChild();
-  if (deps.platform() === "win32") { try { deps.spawnSync("taskkill", ["/F", "/IM", "goodbyedpi.exe"], { windowsHide: true }); } catch {} }
+// GoodbyeDPI may have been launched by the user, a service manager, or another
+// application.  Football Arena must never terminate that process by image name.
+function stop() { stopChild(); }
+async function hasExistingWindowsProcess() {
+  if (deps.platform() !== "win32") return false;
+  const result = await run("tasklist", ["/FI", "IMAGENAME eq goodbyedpi.exe", "/NH"]);
+  return !result.err && /\bgoodbyedpi\.exe\b/i.test(result.out);
 }
 
 // macOS uses SpoofDPI as a loopback proxy. The app applies that proxy only to
@@ -53,6 +57,13 @@ async function start(c) {
   if (deps.platform() === "darwin") return startMac(c);
   if (!ctx || deps.platform() !== "win32") { last = { state: "na" }; return false; }
   stopChild();
+  // Check this before requiring our bundled binary or elevation.  A separately
+  // installed GoodbyeDPI is already doing the job and should stay independent.
+  if (await hasExistingWindowsProcess()) {
+    last = { state: "on", detail: "external" };
+    log("existing GoodbyeDPI process detected; leaving it untouched");
+    return true;
+  }
   try {
     const { isPackaged, resourcesPath, appDir, logFile } = ctx;
     const base = isPackaged ? path.join(resourcesPath, "goodbyedpi") : path.join(appDir, "goodbyedpi");
@@ -64,7 +75,6 @@ async function start(c) {
     // needs administrator rights ("net session" only works when elevated)
     if ((await run("net", ["session"])).err) { log("The app is not running as administrator."); last = { state: "off", detail: "not-admin" }; return false; }
 
-    await run("taskkill", ["/F", "/IM", "goodbyedpi.exe"]);          // leftovers from a crash
     let args = DEFAULT_ARGS;
     if (ctx.args) args = ctx.args;                                 // chosen in Settings > Network
     else try {
@@ -86,6 +96,7 @@ async function start(c) {
 async function status() {
   if (deps.platform() !== "win32" && deps.platform() !== "darwin") return { state: "na" };
   if (child && child.exitCode === null) return Date.now() - startedAt < 2500 ? { state: "starting" } : { state: "on" };
+  if (await hasExistingWindowsProcess()) return { state: "on", detail: "external" };
   return last.state === "starting" ? { state: "off", detail: "exited" } : last;
 }
 

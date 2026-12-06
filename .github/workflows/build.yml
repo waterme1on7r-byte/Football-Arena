@@ -99,6 +99,16 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
+      - name: Create macOS application icon
+        shell: bash
+        run: |
+          mkdir -p build/icon.iconset
+          for size in 16 32 128 256 512; do
+            sips -z "$size" "$size" build/icon.png --out "build/icon.iconset/icon_${size}x${size}.png"
+            doubled=$((size * 2))
+            sips -z "$doubled" "$doubled" build/icon.png --out "build/icon.iconset/icon_${size}x${size}@2x.png"
+          done
+          iconutil -c icns build/icon.iconset -o build/icon.icns
       - name: Fetch SpoofDPI v1.5.5 for both Mac CPUs
         shell: bash
         run: |

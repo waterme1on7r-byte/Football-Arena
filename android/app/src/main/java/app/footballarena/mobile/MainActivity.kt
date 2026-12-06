@@ -971,7 +971,7 @@ class MainActivity : Activity() {
         if (manual) status.text = "Checking site list…"
         io.execute {
             try {
-                val c = URL("https://raw.githubusercontent.com/waterme1on7r-byte/football-arena-multi/main/sites.json").openConnection() as HttpURLConnection
+                val c = URL("https://raw.githubusercontent.com/waterme1on7r-byte/Football-Arena/main/sites.json").openConnection() as HttpURLConnection
                 c.connectTimeout = 9000; c.readTimeout = 9000; c.setRequestProperty("User-Agent", "FootballArena-Android"); c.connect()
                 val raw = c.inputStream.bufferedReader().use { it.readText() }; c.disconnect()
                 val remote = decodeSites(JSONObject(raw).optJSONArray("sites") ?: JSONArray())

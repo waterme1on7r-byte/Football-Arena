@@ -1,6 +1,6 @@
 # Football Arena for Android and Android TV
 
-This is a separate native Android shell. One APK runs on phones, tablets, and Android TV; it detects TV devices and uses larger controls that can be reached with a D-pad. Chat is intentionally absent on both Android form factors. The app reads the same public `sites.json` from `football-arena-multi` as the desktop app.
+This is a separate native Android shell. One APK runs on phones, tablets, and Android TV; it detects TV devices and uses larger controls that can be reached with a D-pad. Chat is intentionally absent on both Android form factors. The app reads the same public `sites.json` from `Football-Arena` as the desktop app.
 
 ## Preview build
 

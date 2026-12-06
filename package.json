@@ -1,7 +1,7 @@
 {
   "name": "football-arena",
   "productName": "Football Arena",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Football Arena",
   "main": "main.js",
   "author": "Football Arena",
@@ -51,6 +51,7 @@
     },
     "mac": {
       "category": "public.app-category.sports",
+      "icon": "build/icon.icns",
       "target": [
         "dmg",
         "zip"
@@ -78,7 +79,7 @@
       {
         "provider": "github",
         "owner": "waterme1on7r-byte",
-        "repo": "football-arena-multi",
+        "repo": "Football-Arena",
         "releaseType": "release"
       }
     ]

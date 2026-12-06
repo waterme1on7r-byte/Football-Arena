@@ -21,6 +21,14 @@ function init(onState, log) {
   autoUpdater.autoInstallOnAppQuit = !macManual;   // Windows "Later" = install when the app closes
   autoUpdater.autoRunAppAfterInstall = true;
   autoUpdater.allowPrerelease = false;
+  // 1.0.0 resets the public version sequence after the 1.8.x preview builds.
+  // Existing Windows installs must be allowed to move onto the stable line once.
+  if (process.platform === "win32") autoUpdater.allowDowngrade = true;
+  // Keep installed builds on the canonical public repository even if an older
+  // app-update.yml was produced before the repository rename/case correction.
+  try {
+    autoUpdater.setFeedURL({ provider: "github", owner: "waterme1on7r-byte", repo: "Football-Arena", private: false });
+  } catch (e) { log && log("updater feed configuration failed: " + (e && e.message)); }
   autoUpdater.logger = { info: m => log && log("info " + m), warn: m => log && log("warn " + m), error: m => log && log("error " + m), debug() {} };
   autoUpdater.on("checking-for-update", () => set({ state: "checking" }));
   autoUpdater.on("update-available", i => set(macManual ? { state: "available", version: i && i.version } : { state: "downloading", version: i && i.version, percent: 0 }));
@@ -55,7 +63,7 @@ function installNow() {
 function openReleasePage() {
   if (process.platform !== "darwin") return false;
   const { shell } = require("electron");
-  return shell.openExternal("https://github.com/waterme1on7r-byte/football-arena-multi/releases/latest").then(() => true).catch(() => false);
+  return shell.openExternal("https://github.com/waterme1on7r-byte/Football-Arena/releases/latest").then(() => true).catch(() => false);
 }
 
 module.exports = { init, check, start, installNow, openReleasePage, installing: () => installing, status: () => state, supported };

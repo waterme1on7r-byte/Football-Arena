@@ -235,10 +235,10 @@ ipcMain.handle("dpi:status", () => dpiStatus());
 ipcMain.handle("app:perf", () => PERF);
 
 // ---- link list from GitHub (sites.json): fixes broken links for everyone ----
-const DEFAULT_SITES_URL = "https://raw.githubusercontent.com/waterme1on7r-byte/football-arena-multi/main/sites.json";
+const DEFAULT_SITES_URL = "https://raw.githubusercontent.com/waterme1on7r-byte/Football-Arena/main/sites.json";
 const DEFAULT_ROOM = "football-arena-wtmljr-v1";
 const DEFAULT_SERVERS = ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/"];
-const MIRROR_URL = "https://cdn.jsdelivr.net/gh/waterme1on7r-byte/football-arena-multi@main/sites.json";   // only used when GitHub itself does not answer
+const MIRROR_URL = "https://cdn.jsdelivr.net/gh/waterme1on7r-byte/Football-Arena@main/sites.json";   // only used when GitHub itself does not answer
 const remoteFile = () => path.join(app.getPath("userData"), "remote.json");
 let remoteCache = {};   // { url, etag, data } : the last good sites.json, so the app can show it instantly and ask GitHub "changed?" (a tiny 304 reply)
 try { remoteCache = JSON.parse(fs.readFileSync(remoteFile(), "utf8")) || {}; } catch {}
@@ -376,7 +376,7 @@ async function enableAdBlock(ses) {
   adblock.loadCustom(blFile());
   wireAdblock();
   try {
-    const { ElectronBlocker } = require("@ghostery/adblocker-electron");
+    const { ElectronBlocker, NetworkFilter } = require("@ghostery/adblocker-electron");
     fs.promises.unlink(path.join(app.getPath("userData"), "adblock-engine.bin")).catch(() => {}); // old, bigger engine
     // ads-only lists use noticeably less memory than ads + tracking
     const make = ElectronBlocker.fromPrebuiltAdsOnly || ElectronBlocker.fromPrebuiltAdsAndTracking;
@@ -384,6 +384,13 @@ async function enableAdBlock(ses) {
       path: path.join(app.getPath("userData"), "adblock-ads-engine.bin"),
       read: fs.promises.readFile, write: fs.promises.writeFile,
     });
+    // Izle Abi hosts its actual programme posters on TMDB.  An ads-only list can
+    // occasionally classify those image URLs as promotional media, leaving the
+    // page with broken-image placeholders.  Keep the exception strictly scoped
+    // to image requests initiated by this site; advertising remains blocked.
+    blocker.update({ newNetworkFilters: [
+      NetworkFilter.parse("@@||image.tmdb.org^$image,domain=izleabi52.com"),
+    ] });
     wireAdblock();
   } catch (e) { console.error("Filter lists unavailable, using built-in rules only:", e && e.message); }
 }
