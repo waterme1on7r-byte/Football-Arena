@@ -124,6 +124,10 @@ internal class TvCursor(private val window: Window) {
         val dy = when (event.keyCode) { KeyEvent.KEYCODE_DPAD_UP -> -1; KeyEvent.KEYCODE_DPAD_DOWN -> 1; else -> 0 }
         if (dx == 0 && dy == 0) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // A TV remote has no mouse wheel.  When the pointer is over a page, use the
+            // vertical D-pad as a direct page scroll instead of requiring the user to
+            // first push the cursor all the way to the viewport edge.
+            if (dy != 0 && scrollWebPageAtCursor(dy)) return true
             val step = density * when {
                 event.repeatCount > 10 -> 48
                 event.repeatCount > 3 -> 32
@@ -137,6 +141,22 @@ internal class TvCursor(private val window: Window) {
             if (!atContentEdge) moveTo(nextX, nextY)
         }
         return true
+    }
+
+    private fun scrollWebPageAtCursor(direction: Int): Boolean {
+        val target = webViewAt(decor) ?: return false
+        val before = target.scrollY
+        target.scrollBy(0, direction * (density * 104).toInt())
+        return target.scrollY != before
+    }
+
+    private fun webViewAt(view: View): WebView? {
+        val bounds = Rect()
+        if (!view.isShown || !view.getGlobalVisibleRect(bounds) || !bounds.contains(x.toInt(), y.toInt())) return null
+        if (view is ViewGroup) {
+            for (index in view.childCount - 1 downTo 0) webViewAt(view.getChildAt(index))?.let { return it }
+        }
+        return view as? WebView
     }
 
     private fun moveTo(nextX: Float, nextY: Float) {

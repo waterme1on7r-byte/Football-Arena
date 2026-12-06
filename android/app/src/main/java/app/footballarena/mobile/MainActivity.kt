@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         val density = newBase.resources.configuration.densityDpi
         deviceDensityDpi = density
         layoutScale = scale
-        val context = if (scale == 100) newBase else newBase.createConfigurationContext(Configuration().apply {
+        val context = if (scale == 100) newBase else newBase.createConfigurationContext(Configuration(newBase.resources.configuration).apply {
             densityDpi = (density * scale / 100).coerceAtLeast(1)
         })
         super.attachBaseContext(context)
@@ -120,7 +120,9 @@ class MainActivity : Activity() {
         if (layoutScale == 100) return this
         // Keep website rendering at device density while shrinking the native chrome.
         return ContextThemeWrapper(this, theme).apply {
-            applyOverrideConfiguration(Configuration().apply { densityDpi = deviceDensityDpi })
+            // Preserve the real TV's bounds, locale and UI mode.  A blank Configuration
+            // makes Chromium infer a narrow viewport, which magnifies desktop pages.
+            applyOverrideConfiguration(Configuration(resources.configuration).apply { densityDpi = deviceDensityDpi })
         }
     }
 

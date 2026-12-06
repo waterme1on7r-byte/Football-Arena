@@ -104,11 +104,11 @@ class ExtraTvNavigationTest {
                     .setFloat(cursor, position[0] - decorPosition[0] + page.width / 2f)
                 TvCursor::class.java.getDeclaredField("y").apply { isAccessible = true }
                     .setFloat(cursor, position[1] - decorPosition[1] + page.height / 2f)
-                assertTrue(cursor.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)))
+                assertTrue(cursor.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                assertTrue("The TV cursor should scroll the page under it", page.scrollY > 0)
+                assertTrue("The TV cursor should scroll the page under it with Down", page.scrollY > 0)
             }
         }
     }
