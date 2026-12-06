@@ -23,7 +23,8 @@ class ControlIcon(private val kind: String, private val tint: Int, private val s
             "forward" -> line(10f,5f,17f,12f,10f,19f)
             "close" -> { line(6f,6f,18f,18f); line(18f,6f,6f,18f) }
             "refresh" -> { canvas.drawArc(4f,4f,20f,20f,35f,290f,false,paint); line(20f,4f,20f,10f,14f,10f) }
-            "main" -> { canvas.drawRoundRect(3f,4f,21f,20f,2f,2f,paint); line(15f,4f,15f,20f) }
+            "expand" -> { line(9f,4f,4f,4f,4f,9f); line(15f,4f,20f,4f,20f,9f); line(20f,15f,20f,20f,15f,20f); line(9f,20f,4f,20f,4f,15f) }
+            "restore" -> { line(4f,9f,9f,9f,9f,4f); line(15f,4f,15f,9f,20f,9f); line(20f,15f,15f,15f,15f,20f); line(9f,20f,9f,15f,4f,15f) }
             "sound" -> { line(11f,5f,6f,9f,3f,9f,3f,15f,6f,15f,11f,19f,11f,5f); canvas.drawArc(9f,5f,21f,19f,-60f,120f,false,paint) }
             "power" -> { canvas.drawArc(4f,4f,20f,20f,-45f,270f,false,paint); line(12f,2f,12f,12f) }
         }

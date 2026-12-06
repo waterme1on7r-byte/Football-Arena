@@ -64,7 +64,7 @@ class NativeLayoutTest {
             Thread.sleep(400)
             val image = instrumentation.uiAutomation.takeScreenshot()
             scenario.onActivity { activity ->
-                val controls = children(activity.window.decorView).filterIsInstance<Button>().filter { it.contentDescription?.toString() in listOf("Toggle main pane", "Ana bölmeyi değiştir") }
+                val controls = children(activity.window.decorView).filterIsInstance<Button>().filter { it.contentDescription?.toString() in listOf("Maximize", "Büyüt") }
                 assertEquals(4, controls.size)
                 val density = activity.resources.displayMetrics.density
                 controls.forEach { button ->
@@ -75,7 +75,7 @@ class NativeLayoutTest {
                     for (x in button.width / 4 until button.width * 3 / 4) for (y in button.height / 4 until button.height * 3 / 4) {
                         if (image.getPixel(position[0] + x, position[1] + y) == android.graphics.Color.rgb(11, 15, 20)) ink++
                     }
-                    assertTrue("Main-pane icon must be visible on its gold button", ink > 5)
+                    assertTrue("Expand icon must be visible on its gold button", ink > 5)
                 }
             }
             image.recycle()

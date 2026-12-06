@@ -20,6 +20,8 @@ object AppStrings {
         val json = JSONObject(context.assets.open("i18n-tr.json").bufferedReader().use { it.readText() })
         catalog = json.keys().asSequence().associateWith { json.getString(it) } + mapOf(
             "Application" to "Uygulama",
+            "Layout scale" to "Yerleşim ölçeği",
+            "Resize app controls. The app reloads when you change this setting." to "Uygulama denetimlerini yeniden boyutlandırın. Bu ayar değiştiğinde uygulama yeniden yüklenir.",
             "Site list" to "Site listesi",
             "Site list transfer" to "Dışa aktar / İçe aktar",
             "Choose the app display language." to "Uygulamanın görüntüleme dilini seçin.",

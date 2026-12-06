@@ -1,6 +1,5 @@
 package app.footballarena.mobile
 
-import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.graphics.Color
@@ -10,7 +9,7 @@ import android.view.View
 import android.widget.*
 
 /** Desktop classic title bar, content, list choices and actions for Android app popups. */
-class ArenaDialog(context:Context):Dialog(context) {
+class ArenaDialog(context:Context):TvCursorDialog(context) {
     private val buttons=mutableMapOf<Int,Button>()
     fun getButton(which:Int):Button=buttons.getValue(which)
     override fun show(){
@@ -65,7 +64,7 @@ class ArenaDialog(context:Context):Dialog(context) {
             },LinearLayout.LayoutParams(0,-2,1f))
             if(cancelable)head.addView(Button(context).apply {
                 text="×";textSize=23f;contentDescription=AppStrings.t("Close");isAllCaps=false
-                minWidth=0;minimumWidth=0;isFocusable=true;isFocusableInTouchMode=true;setPadding(0,0,0,0);setTextColor(ArenaStyle.muted);background=ArenaStyle.button(context)
+                minWidth=0;minimumWidth=0;isFocusable = true; isFocusableInTouchMode = false;setPadding(0,0,0,0);setTextColor(ArenaStyle.muted);background=ArenaStyle.button(context)
                 setOnClickListener {dialog.dismiss()}
             },LinearLayout.LayoutParams(dp(38),dp(38)))
             shell.addView(head)
@@ -80,7 +79,7 @@ class ArenaDialog(context:Context):Dialog(context) {
             items?.forEachIndexed {index,item->
                 body.addView(Button(context).apply {
                     text=AppStrings.t((if(choice==index) "●  " else "")+item);isAllCaps=false;gravity=Gravity.START or Gravity.CENTER_VERTICAL
-                    minWidth=0;minimumWidth=0;isFocusable=true;isFocusableInTouchMode=true;setPadding(dp(14),0,dp(14),0);textSize=14f
+                    minWidth=0;minimumWidth=0;isFocusable = true; isFocusableInTouchMode = false;setPadding(dp(14),0,dp(14),0);textSize=14f
                     setTextColor(if(choice==index) ArenaStyle.gold else ArenaStyle.text)
                     background=ArenaStyle.button(context,danger=item=="Delete"||item=="Remove")
                     setOnClickListener {choose?.invoke(dialog,index);if(choice == -2)dialog.dismiss()}
@@ -97,7 +96,7 @@ class ArenaDialog(context:Context):Dialog(context) {
             for((which,option)in listOf(-2 to negative,-1 to positive))if(option!=null){
                 val danger=option.first in listOf("Delete","Remove","Verify and remove")
                 val button=Button(context).apply {
-                    text=AppStrings.t(option.first);isAllCaps=false;minWidth=0;minimumWidth=0;isFocusable=true;isFocusableInTouchMode=true;setPadding(dp(15),0,dp(15),0);typeface=Typeface.DEFAULT_BOLD;textSize=13f
+                    text=AppStrings.t(option.first);isAllCaps=false;minWidth=0;minimumWidth=0;isFocusable = true; isFocusableInTouchMode = false;setPadding(dp(15),0,dp(15),0);typeface=Typeface.DEFAULT_BOLD;textSize=13f
                     setTextColor(if(danger) ArenaStyle.red else if(which == -1) ArenaStyle.background else ArenaStyle.text)
                     background=ArenaStyle.button(context,primary=which == -1,danger=danger)
                     setOnClickListener {option.second?.invoke(dialog,which);dialog.dismiss()}

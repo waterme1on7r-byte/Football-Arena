@@ -1,11 +1,16 @@
 package app.footballarena.mobile
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.*
@@ -19,6 +24,7 @@ import java.util.concurrent.Executors
 import androidx.webkit.ProxyController
 import androidx.webkit.ProxyConfig
 import androidx.webkit.WebViewFeature
+import kotlin.math.roundToInt
 
 private data class Site(val id: String, val name: String, val url: String, val quick: Boolean = false, val custom: Boolean = false)
 
@@ -44,7 +50,6 @@ class MainActivity : Activity() {
     private val layoutButtons = mutableListOf<Button>()
     private val addresses = mutableMapOf<WebView, EditText>()
     private val historyButtons = mutableMapOf<WebView, Pair<Button, Button>>()
-    private var mainPane = ""
     private var dpiProxy: DpiProxy? = null
     private var dpiState = "Off"
     private val bypassPages = mutableSetOf<WebView>()
@@ -62,7 +67,12 @@ class MainActivity : Activity() {
     }
     private val pages = linkedMapOf<String, WebView>()
     private val paneViews = linkedMapOf<String, LinearLayout>()
-    private val mainButtons = mutableMapOf<String, Button>()
+    private val paneNavigation = mutableMapOf<String, View>()
+    private val expandButtons = mutableMapOf<String, Button>()
+    private var expandedPane: String? = null
+    private var tvCursor: TvCursor? = null
+    private var tvSurface: FrameLayout? = null
+    private var tvMenuOverlay: FrameLayout? = null
     private val pageSites = mutableMapOf<String, Site>()
     private val automaticRoutes = AutoRouting()
     private val viewSites = java.util.concurrent.ConcurrentHashMap<WebView, String>()
@@ -79,16 +89,40 @@ class MainActivity : Activity() {
         val edit = prefs.edit().putString("dpiMode", if (enabled) remembered else "off")
         if (!enabled) edit.putString("dpiEnabledMode", current)
         edit.apply()
+        paintDpiStatus()
         updateDpi(true)
     }
     private var leanback = false
-    private var tvFocusSeeded = false
     private val bg = Color.rgb(11, 15, 20)
     private val panel = Color.rgb(18, 25, 35)
     private val gold = Color.rgb(246, 196, 81)
     private val text = Color.rgb(233, 237, 242)
     private val contentScripts = mutableMapOf<WebView, androidx.webkit.ScriptHandler>()
     private val resourceErrors = java.util.concurrent.ConcurrentHashMap<WebView, String>()
+
+    private val layoutScales = listOf(60, 85, 100)
+    private var layoutScale = 100
+    private var deviceDensityDpi = 0
+
+    override fun attachBaseContext(newBase: Context) {
+        val saved = newBase.getSharedPreferences("football-arena", MODE_PRIVATE).getInt("layoutScale", if (isAndroidTv(newBase)) 60 else 100)
+        val scale = when (saved) { 50, 60 -> 60; 75, 85 -> 85; else -> 100 }
+        val density = newBase.resources.configuration.densityDpi
+        deviceDensityDpi = density
+        layoutScale = scale
+        val context = if (scale == 100) newBase else newBase.createConfigurationContext(Configuration().apply {
+            densityDpi = (density * scale / 100).coerceAtLeast(1)
+        })
+        super.attachBaseContext(context)
+    }
+
+    private fun pageContext(): Context {
+        if (layoutScale == 100) return this
+        // Keep website rendering at device density while shrinking the native chrome.
+        return ContextThemeWrapper(this, theme).apply {
+            applyOverrideConfiguration(Configuration().apply { densityDpi = deviceDensityDpi })
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -214,33 +248,35 @@ class MainActivity : Activity() {
             val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
         }
-        val wide = resources.configuration.screenWidthDp >= 900
+        val wide = resources.configuration.screenWidthDp >= 900 || !leanback
         val toolbar = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(10))
             background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(38,33,24), bg, bg))
         }
         val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, dp(16), 0) }
-        brand.addView(ImageView(this).apply { setImageResource(app.footballarena.mobile.R.drawable.arena_mark); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(if (wide) 40 else 32), dp(if (wide) 40 else 32)))
+        brand.addView(ImageView(this).apply { setImageResource(app.footballarena.mobile.R.drawable.arena_mark); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(if (wide && leanback) 40 else 30), dp(if (wide && leanback) 40 else 30)))
         title = object : TextView(this) {
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w,h,oldw,oldh)
                 paint.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(Color.rgb(255,227,154), gold, Color.WHITE), floatArrayOf(0f,.55f,1f), android.graphics.Shader.TileMode.CLAMP)
             }
-        }.apply { tag = "user-content"; text = "Football Arena"; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0); setTextColor(gold); textSize = if (wide) 40f else 32f; typeface = brandTypeface; includeFontPadding = false; letterSpacing = .03f; setSingleLine(true) }
+        }.apply { tag = "user-content"; text = "Football Arena"; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0); setTextColor(gold); textSize = if (!leanback) 23f else if (wide) 40f else 32f; typeface = brandTypeface; includeFontPadding = false; letterSpacing = .03f; setSingleLine(true) }
         brand.addView(title); toolbar.addView(brand)
         val tools = LinearLayout(this).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         dpiButton = headerButton("● DPI") { dpiQuickMenu(it) }
         tools.addView(dpiButton)
-        val segment = LinearLayout(this).apply { background = controlBackground(false); clipToOutline = true }
-        listOf("Auto", "1", "2", "3", "4").forEachIndexed { n, label ->
-            val b = headerButton(label, n == layoutCount) { setLayout(n) }.apply { layoutParams = LinearLayout.LayoutParams(dp(if (n == 0) 80 else 30), dp(if (leanback) 44 else 36)); setPadding(dp(6), 0, dp(6), 0) }
-            b.background = layoutBackground(n == layoutCount)
-            b.setTextColor(if (n == layoutCount) bg else Color.rgb(134,150,168))
-            layoutButtons.add(b); segment.addView(b)
+        if (!leanback) {
+            val segment = LinearLayout(this).apply { background = controlBackground(false); clipToOutline = true }
+            listOf("Auto", "1", "2", "3", "4").forEachIndexed { n, label ->
+                val b = headerButton(label, n == layoutCount) { setLayout(n) }.apply { layoutParams = LinearLayout.LayoutParams(dp(if (n == 0) 80 else 30), dp(if (leanback) 44 else 36)); setPadding(dp(6), 0, dp(6), 0) }
+                b.background = layoutBackground(n == layoutCount)
+                b.setTextColor(if (n == layoutCount) bg else Color.rgb(134,150,168))
+                layoutButtons.add(b); segment.addView(b)
+            }
+            tools.addView(segment)
         }
-        tools.addView(segment)
-        tools.addView(headerButton("Close all") { pages.keys.toList().forEach { selectedKey = it; closePane() } })
+        if (!leanback) tools.addView(headerButton("Close all") { pages.keys.toList().forEach { selectedKey = it; closePane() } })
         tools.addView(headerButton("⚙ Settings") { settingsDialog() })
         tools.addView(headerButton("Add site", true) { addSite() })
         toolbar.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(tools) }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -253,7 +289,7 @@ class MainActivity : Activity() {
         siteRow.addView(scroll, LinearLayout.LayoutParams(0, dp(if (leanback) 52 else 44), 1f))
         quickButton = LinearLayout(this).apply {
             gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = tabBackground(true, false)
-            isClickable = true; isFocusable = true; isFocusableInTouchMode = true; setOnClickListener { quickAccess(it) }
+            isClickable = true; isFocusable = true; isFocusableInTouchMode = false; setOnClickListener { quickAccess(it) }
         }
         fun quickLabel(value: String, size: Float) = TextView(this).apply { text = value; setTextColor(Color.rgb(255,227,154)); textSize = size; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD }
         quickButton.addView(quickLabel("ϟ", 18f), LinearLayout.LayoutParams(dp(18), -1))
@@ -263,18 +299,7 @@ class MainActivity : Activity() {
         quickButton.addView(quickLabel("⌄", 16f).apply { setPadding(dp(6), 0, 0, 0) })
         siteRow.addView(quickButton, LinearLayout.LayoutParams(-2, dp(if (leanback) 44 else 36)).apply { marginStart = dp(10) })
         root.addView(siteRow)
-        browser = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.loadsImagesAutomatically = true
-            configureBrowser(this)
-            settings.userAgentString = settings.userAgentString.replace("; wv", "")
-            webViewClient = pageClient
-            webChromeClient = videoClient(this)
-            setDownloadListener { url, _, _, _, _ -> try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { toast("Cannot open this download") } }
-        }
+        browser = createPage()
         buildStage(root)
     }
 
@@ -393,36 +418,25 @@ class MainActivity : Activity() {
     }
 
     private fun buildStage(root: LinearLayout) {
-        stage = GridLayout(this).apply { setBackgroundColor(bg); useDefaultMargins = false; setPadding(dp(14), dp(2), dp(14), dp(10)) }
+        stage = GridLayout(this).apply { setBackgroundColor(bg); useDefaultMargins = false; setPadding(dp(if (leanback) 6 else 14), dp(2), dp(if (leanback) 6 else 14), dp(if (leanback) 3 else 10)) }
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(View(this).apply { setBackgroundColor(Color.rgb(34,48,66)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val footer = FrameLayout(this).apply { setPadding(dp(14), dp(4), dp(14), dp(4)); setBackgroundColor(bg) }
         status = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; text = "Ready" }
         status.gravity = Gravity.END or Gravity.CENTER_VERTICAL; status.maxWidth = dp(300); status.setSingleLine(true); status.ellipsize = android.text.TextUtils.TruncateAt.END
-        footer.addView(button("Update links") { refreshLinks(true) }, FrameLayout.LayoutParams(-2, dp(38), Gravity.START or Gravity.CENTER_VERTICAL))
-        footer.addView(status, FrameLayout.LayoutParams(-2, dp(32), Gravity.END or Gravity.CENTER_VERTICAL))
-        footer.addView(TextView(this).apply { text = "h o w l . d e v"; setTextColor(gold); textSize = 12f; gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-2, dp(32), Gravity.CENTER))
+        if (!leanback) footer.addView(button("Update links") { refreshLinks(true) }, FrameLayout.LayoutParams(-2, dp(38), Gravity.START or Gravity.CENTER_VERTICAL))
+        footer.addView(status, FrameLayout.LayoutParams(-2, dp(if (leanback) 18 else 32), Gravity.END or Gravity.CENTER_VERTICAL))
+        footer.addView(TextView(this).apply { text = "h o w l . d e v"; setTextColor(gold); textSize = 12f; gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-2, dp(if (leanback) 18 else 32), Gravity.CENTER))
         root.addView(footer)
-        setContentView(root)
+        if (leanback) {
+            val surface = FrameLayout(this)
+            tvSurface = surface
+            surface.addView(root, FrameLayout.LayoutParams(-1, -1))
+            setContentView(surface)
+            tvCursor = TvCursor(window).apply { show() }
+        } else setContentView(root)
         AppStrings.watch(root)
         renderSiteBar()
-        if (leanback) root.post { seedTvFocus() }
-    }
-
-    /** Give a remote a real starting point.  Touch devices keep their normal focus behavior. */
-    private fun seedTvFocus() {
-        if (!leanback || tvFocusSeeded || isFinishing) return
-        val first = dpiButton.takeIf { it.isShown && it.isEnabled }
-            ?: findFocusable(root)
-        if (first?.requestFocus() == true) tvFocusSeeded = true
-    }
-
-    private fun findFocusable(view: View): View? {
-        if (view !== root && view.isShown && view.isEnabled && view.isFocusable) return view
-        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
-            findFocusable(view.getChildAt(i))?.let { return it }
-        }
-        return null
     }
 
     private fun renderSiteBar() {
@@ -451,7 +465,7 @@ class MainActivity : Activity() {
             val url = page.url?.takeIf { it.startsWith("http") } ?: pendingNavigations[page] ?: pageSites[key]?.url ?: return@forEach
             val label = android.net.Uri.parse(url).host ?: url
             val chip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = controlBackground(true); tag = "user-content" }
-            chip.addView(headerButton(label) { selectedKey = key; browser = page; renderPages(); renderSiteBar() }.apply { setTextColor(bg); setBackgroundColor(Color.TRANSPARENT); maxWidth = dp(180) })
+            chip.addView(headerButton(label) { selectedKey = key; browser = page; renderPages(); renderSiteBar(); focusTvPage(page) }.apply { setTextColor(bg); setBackgroundColor(Color.TRANSPARENT); maxWidth = dp(180) })
             chip.addView(headerButton("+") { saveTemporarySite(key, url) }.apply { contentDescription = AppStrings.t("Save site"); setTextColor(bg); setBackgroundColor(Color.TRANSPARENT) })
             listBar.addView(chip, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
         }
@@ -472,7 +486,8 @@ class MainActivity : Activity() {
         val existing = pages[site.id]
         if (existing != null) {
             browser = existing
-            renderSiteBar(); renderPages()
+            closeOtherTvTabs()
+            renderSiteBar(); renderPages(); focusTvPage(existing)
             return
         }
         if (!pages.containsKey(site.id)) {
@@ -482,12 +497,67 @@ class MainActivity : Activity() {
             if (page.url.isNullOrBlank()) loadPage(page, site.url)
         }
         browser = pages[site.id]!!
+        closeOtherTvTabs()
         selected = site.id
         status.text = "Loading ${site.name}…"
-        renderSiteBar(); renderPages()
+        renderSiteBar(); renderPages(); focusTvPage(browser)
     }
 
-    private fun createPage(): WebView = WebView(this).apply {
+    private fun focusTvPage(page: WebView) {
+        if (!leanback) return
+        page.post {
+            if (page === browser && page.isShown && fullVideo == null) page.requestFocus()
+        }
+    }
+
+    private fun selectPane(key: String, page: WebView) {
+        if (selectedKey == key && browser === page) return
+        selectedKey = key
+        browser = page
+        renderSiteBar()
+        applyAudio()
+    }
+
+    private inner class PaneWebView : WebView(pageContext()) {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            // Preserve Chromium's native pointer click, drag and touch gestures.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+            return super.onTouchEvent(event)
+        }
+
+        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked != MotionEvent.ACTION_SCROLL ||
+                !event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+                return super.onGenericMotionEvent(event)
+            }
+            requestFocus()
+            // Chromium can scroll nested page content under the pointer.
+            if (super.onGenericMotionEvent(event)) return true
+            val dy = -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val dx = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            return scrollViewport(dx, dy, dp(48))
+        }
+
+        private fun scrollViewport(dx: Float, dy: Float, step: Int): Boolean {
+            val x = scrollDelta(dx, step, scrollX, computeHorizontalScrollRange() - width)
+            val y = scrollDelta(dy, step, scrollY, computeVerticalScrollRange() - height)
+            if (x == 0 && y == 0) return false
+            scrollBy(x, y)
+            return true
+        }
+
+        private fun scrollDelta(axis: Float, step: Int, position: Int, limit: Int): Int {
+            if (axis == 0f || step <= 0) return 0
+            val delta = (axis * step).roundToInt()
+            return (position + delta).coerceIn(0, limit.coerceAtLeast(0)) - position
+        }
+    }
+
+    private fun createPage(): WebView = PaneWebView().apply {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isVerticalScrollBarEnabled = true
+        isHorizontalScrollBarEnabled = true
         setBackgroundColor(Color.BLACK)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -502,38 +572,54 @@ class MainActivity : Activity() {
 
     private fun renderPages() {
         if (!::stage.isInitialized) return
-        val count = if (layoutCount == 0) 4 else layoutCount
-        val open = pages.keys.take(count).toMutableList()
-        if (selectedKey in pages && selectedKey !in open) open[open.indexOfLast { it != mainPane }.coerceAtLeast(0)] = selectedKey
-        if (count > 1 && mainPane in pages && mainPane !in open) open[open.indexOfLast { it != selectedKey }.coerceAtLeast(0)] = mainPane
-        val prominent = mainPane in open && open.size > 1 && resources.configuration.screenWidthDp >= 600
+        val expanded = expandedPane?.takeIf { it in pages }?.let { selectedKey.takeIf(pages::containsKey) ?: it }
+        expandedPane = expanded
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            if (child !== stage) child.visibility = if (expanded == null) View.VISIBLE else View.GONE
+        }
+        val count = if (leanback) 1 else if (layoutCount == 0) 4 else layoutCount
+        val open = if (expanded != null) mutableListOf(expanded) else pages.keys.take(count).toMutableList()
+        if (expanded == null) {
+            if (selectedKey in pages && selectedKey !in open) open[open.lastIndex] = selectedKey
+        }
         val cols = if (open.size > 1 && resources.configuration.screenWidthDp >= 600) 2 else 1
         // Keep both the WebView and its parent attached. Reparenting disrupts embedded players.
-        paneViews.keys.filter { it !in pages }.toList().forEach { key -> stage.removeView(paneViews.remove(key)); mainButtons.remove(key) }
+        paneViews.keys.filter { it !in pages }.toList().forEach { key ->
+            stage.removeView(paneViews.remove(key))
+            paneNavigation.remove(key)
+            expandButtons.remove(key)
+        }
         stage.rowCount = GridLayout.UNDEFINED; stage.columnCount = GridLayout.UNDEFINED
         paneViews.filterKeys { it !in open }.values.forEach { pane ->
             pane.visibility = View.GONE
             pane.layoutParams = GridLayout.LayoutParams(GridLayout.spec(0), GridLayout.spec(0)).apply { width = 0; height = 0 }
         }
-        val ordered = if (prominent) listOf(mainPane) + open.filter { it != mainPane } else open
-        ordered.forEachIndexed { i, key ->
+        open.forEachIndexed { i, key ->
             val page = pages[key] ?: return@forEachIndexed
-            val col = if (prominent) { if (i == 0) 0 else 1 } else i % cols
-            val row = if (prominent) maxOf(0, i - 1) else i / cols
-            val span = if (prominent && i == 0) open.size - 1 else 1
-            val lp = GridLayout.LayoutParams(GridLayout.spec(row, span, GridLayout.FILL, 1f), GridLayout.spec(col, 1, GridLayout.FILL, if (prominent && i == 0) 2f else 1f)).apply {
+            val lp = GridLayout.LayoutParams(GridLayout.spec(i / cols, 1, GridLayout.FILL, 1f), GridLayout.spec(i % cols, 1, GridLayout.FILL, 1f)).apply {
                 width = 0; height = 0; setMargins(dp(4), dp(4), dp(4), dp(4))
             }
             val pane = paneViews.getOrPut(key) {
             val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = controlBackground(false); clipToOutline = true; setPadding(dp(1), dp(1), dp(1), dp(1)) }
-            val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(4), dp(6), dp(2)) }
+            val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(if (leanback) 2 else 4), dp(6), dp(2)) }
             controls.addView(TextView(this).apply {
                 tag = "user-content"; text = pageSites[key]?.name ?: "Page"; setTextColor(gold); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), 0, dp(12), 0); maxWidth = dp(160); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                isFocusable = true; isFocusableInTouchMode = true; setOnClickListener { selectedKey = key; browser = page; renderSiteBar(); applyAudio() }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            val mainButton = button("▣", true) { mainPane = if (mainPane == key) "" else key; renderPages() }.apply { contentDescription = "Toggle main pane" }
-            mainButtons[key] = mainButton; controls.addView(mainButton)
+                isFocusable = true; isFocusableInTouchMode = false
+                if (leanback) background = controlBackground(false)
+                setOnClickListener { selectPane(key, page); page.requestFocus() }
+            }, if (leanback) LinearLayout.LayoutParams(dp(108), dp(38)) else LinearLayout.LayoutParams(0, dp(42), 1f))
+            if (!leanback) {
+                val expand = button("⛶", true) {
+
+                    selectPane(key, page)
+                    expandedPane = if (expandedPane == key) null else key
+                    renderPages()
+                }
+                expandButtons[key] = expand
+                controls.addView(expand)
+            }
             controls.addView(button("♫") { selectedKey = key; browser = page; volumeDialog(key) })
             controls.addView(button("↻") { if (routingReady) page.reload() else (page.url ?: pageSites[key]?.url)?.let { loadPage(page, it) } })
             controls.addView(button("×") { selectedKey = key; closePane() })
@@ -557,7 +643,20 @@ class MainActivity : Activity() {
             }
             addresses[page] = address
             navigation.addView(address, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4) })
-            container.addView(navigation)
+            if (leanback) {
+                navigation.removeView(back)
+                navigation.removeView(forward)
+                navigation.removeView(address)
+                controls.addView(back, 1)
+                controls.addView(forward, 2)
+                controls.addView(address, 3, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                })
+            } else {
+                container.addView(navigation)
+                paneNavigation[key] = navigation
+            }
             val viewport = FrameLayout(this)
             viewport.addView(page, FrameLayout.LayoutParams(-1, -1))
             val errorLabel = TextView(this).apply {
@@ -569,21 +668,26 @@ class MainActivity : Activity() {
             errorLabels[page] = errorLabel
             viewport.addView(errorLabel, FrameLayout.LayoutParams(-1, -1))
             container.addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
-            page.setOnFocusChangeListener { _, focused -> if (focused) { selectedKey = key; browser = page; renderSiteBar(); applyAudio() } }
+            page.setOnFocusChangeListener { _, focused -> if (focused) selectPane(key, page) }
             page.visibility = View.VISIBLE
             page.alpha = 1f
             container
             }
-            mainButtons[key]?.isSelected = mainPane == key
+            paneNavigation[key]?.visibility = if (expanded == key) View.GONE else View.VISIBLE
+            expandButtons[key]?.apply {
+                setCompoundDrawablesWithIntrinsicBounds(ControlIcon(if (expanded == key) "restore" else "expand", bg, dp(20)), null, null, null)
+                contentDescription = AppStrings.t(if (expanded == key) "Restore" else "Maximize")
+                isSelected = expanded == key
+            }
             pane.visibility = View.VISIBLE
             if (pane.parent == null) stage.addView(pane, lp) else pane.layoutParams = lp
         }
         stage.columnCount = cols
-        stage.rowCount = maxOf(1, if (prominent) open.size - 1 else (open.size + cols - 1) / cols)
+        stage.rowCount = maxOf(1, (open.size + cols - 1) / cols)
         applyAudio()
     }
 
-    private fun setLayout(n: Int) { mainPane = ""; layoutCount = n; prefs.edit().putInt("layout", n).apply(); layoutButtons.forEachIndexed { i, b -> b.background = layoutBackground(i == n); b.setTextColor(if (i == n) bg else Color.rgb(134,150,168)) }; renderPages() }
+    private fun setLayout(n: Int) { layoutCount = n; prefs.edit().putInt("layout", n).apply(); layoutButtons.forEachIndexed { i, b -> b.background = layoutBackground(i == n); b.setTextColor(if (i == n) bg else Color.rgb(134,150,168)) }; renderPages() }
     private fun openUrl(url: String) {
         if (!(url.startsWith("https://") || url.startsWith("http://"))) return
         sites.firstOrNull { it.url == url }?.let { openSite(it); return }
@@ -596,7 +700,8 @@ class MainActivity : Activity() {
         automaticRoutes.registerSite(stableId, url)
         browser = pages[selectedKey]!!
         viewSites[browser] = stableId
-        status.text = "Loading…"; renderSiteBar(); renderPages(); loadPage(browser, url)
+        closeOtherTvTabs()
+        status.text = "Loading…"; renderSiteBar(); renderPages(); loadPage(browser, url); focusTvPage(browser)
     }
     private fun saveTemporarySite(key: String, url: String): ArenaDialog? {
         if (sites.any { it.id == key }) return null
@@ -673,19 +778,19 @@ class MainActivity : Activity() {
         addState(intArrayOf(), android.graphics.drawable.ColorDrawable(if (active) gold else Color.TRANSPARENT))
     }
     private fun button(label: String, primary: Boolean = false, action: (View) -> Unit): Button {
-        val icon = mapOf("‹" to "back", "›" to "forward", "×" to "close", "↻" to "refresh", "▣" to "main", "♫" to "sound", "⏻" to "power")[label]
+        val icon = mapOf("‹" to "back", "›" to "forward", "×" to "close", "↻" to "refresh", "⛶" to "expand", "♫" to "sound", "⏻" to "power")[label]
         return Button(this).apply {
         text = if (icon == null) label else ""; isAllCaps = false; textSize = if (leanback) 17f else 14f; setTextColor(if (primary) bg else this@MainActivity.text)
         gravity = Gravity.CENTER; setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
         background = controlBackground(primary)
         if (icon != null) {
-            contentDescription = mapOf("back" to "Back", "forward" to "Forward", "close" to "Close", "refresh" to "Refresh", "main" to "Main pane", "sound" to "Sound", "power" to "Turn off")[icon]
+            contentDescription = mapOf("back" to "Back", "forward" to "Forward", "close" to "Close", "refresh" to "Refresh", "expand" to "Maximize", "sound" to "Sound", "power" to "Turn off")[icon]
             setCompoundDrawablesWithIntrinsicBounds(ControlIcon(icon, if (primary) bg else this@MainActivity.text, dp(20)), null, null, null)
         }
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         val size = if (leanback) 48 else 40
         val inset = if (icon != null) dp((size - 20) / 2) else dp(10)
-        isFocusable = true; isFocusableInTouchMode = true; setOnClickListener { action(it) }; setPadding(inset, 0, inset, 0)
+        isFocusable = true; isFocusableInTouchMode = false; setOnClickListener { action(it) }; setPadding(inset, 0, inset, 0)
         val lp = LinearLayout.LayoutParams(if (icon != null) dp(size) else -2, dp(if (leanback) 48 else 42)); lp.marginStart = dp(3); lp.marginEnd = dp(3); layoutParams = lp
         }
     }
@@ -734,7 +839,62 @@ class MainActivity : Activity() {
     }
 
     private fun addSite() = siteDialog(null)
+    private fun closeTvMenu(): Boolean {
+        val overlay = tvMenuOverlay ?: return false
+        tvMenuOverlay = null
+        tvSurface?.removeView(overlay)
+        return true
+    }
+
+    private fun showTvMenu(anchor: View, content: View, width: Int) {
+        val surface = tvSurface ?: return
+        closeTvMenu()
+        val anchorLocation = IntArray(2)
+        val surfaceLocation = IntArray(2)
+        anchor.getLocationInWindow(anchorLocation)
+        surface.getLocationInWindow(surfaceLocation)
+        val x = anchorLocation[0] - surfaceLocation[0]
+        val bottom = anchorLocation[1] - surfaceLocation[1] + anchor.height
+        val available = (surface.height - bottom - dp(12)).coerceAtLeast(dp(48))
+        val menuWidth = width.coerceAtMost((surface.width - dp(12)).coerceAtLeast(1))
+        content.measure(View.MeasureSpec.makeMeasureSpec(menuWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST))
+        val overlay = FrameLayout(this).apply {
+            setOnClickListener { closeTvMenu() }
+            elevation = dp(12).toFloat()
+        }
+        content.isClickable = true
+        overlay.addView(content, FrameLayout.LayoutParams(menuWidth, content.measuredHeight, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = x.coerceIn(0, (surface.width - menuWidth - dp(4)).coerceAtLeast(0))
+            topMargin = bottom + dp(5)
+        })
+        tvMenuOverlay = overlay
+        surface.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        AppStrings.watch(content)
+    }
+
     private fun themedMenu(anchor: View?, title: String, entries: List<String>, choose: (Int) -> Unit) {
+        if (leanback && anchor != null) {
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6)) }
+            entries.forEachIndexed { index, label ->
+                val item = button(label) { closeTvMenu(); choose(index) }.apply {
+                    if (title == "Quick access") tag = "user-content"
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                }
+                list.addView(item, LinearLayout.LayoutParams(-1, dp(42)))
+            }
+            if (entries.isEmpty()) list.addView(TextView(this).apply {
+                text = AppStrings.t("Nothing here yet. Open a site’s ⋮ menu and choose Add to quick access.")
+                setTextColor(this@MainActivity.text)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            })
+            val scroller = ScrollView(this).apply {
+                background = ArenaStyle.surface(this@MainActivity, 12)
+                addView(list)
+            }
+            showTvMenu(anchor, scroller, dp(270))
+            return
+        }
         if (anchor == null) { ArenaDialog.Builder(this).setTitle(title).setItems(entries.toTypedArray()) { _, n -> choose(n) }.setNegativeButton("Close", null).show(); return }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)); background = ArenaStyle.surface(this@MainActivity,12) }
         val menuScroll=object:ScrollView(this){override fun onMeasure(w:Int,h:Int){super.onMeasure(w,View.MeasureSpec.makeMeasureSpec((resources.displayMetrics.heightPixels*.7f).toInt(),View.MeasureSpec.AT_MOST))}}.apply {addView(box)}
@@ -882,6 +1042,21 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun dpiQuickMenu(anchor: View) {
+        if (leanback) {
+            val enabled = routingMode() != "off"
+            val row = LinearLayout(this).apply {
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = controlBackground(false)
+            }
+            row.addView(button("⏻", enabled) { closeTvMenu(); setDpiEnabled(!enabled) }.apply {
+                contentDescription = AppStrings.t(if (enabled) "Turn off" else "Turn on")
+            })
+            row.addView(button("↻") { closeTvMenu(); updateDpi(true) }.apply {
+                contentDescription = AppStrings.t("Restart")
+            })
+            showTvMenu(anchor, row, dp(122))
+            return
+        }
         val controls = LinearLayout(this).apply { setPadding(dp(6), dp(6), dp(6), dp(6)); background = controlBackground(false) }
         val popup = PopupWindow(controls, -2, -2, true).apply { setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)); elevation = dp(12).toFloat(); isOutsideTouchable = true }
         controls.addView(button("⏻", routingMode() != "off") { popup.dismiss(); setDpiEnabled(routingMode() == "off") }.apply { contentDescription = if (routingMode() == "off") "Turn on" else "Turn off" })
@@ -889,6 +1064,7 @@ class MainActivity : Activity() {
         AppStrings.watch(controls); popup.showAsDropDown(anchor, 0, dp(6))
     }
     private fun paintDpiStatus() {
+        dpiButton.visibility = if (routingMode() == "off") View.GONE else View.VISIBLE
         val bypassPageLoaded = ::browser.isInitialized && browser in bypassPages && !loadErrors.containsKey(browser) && browser !in safetyWarnings
         val indicator = when (dpiState) { "Automatic", "Always bypass" -> if (bypassPageLoaded) Color.rgb(67,222,143) else gold; "Failed" -> Color.rgb(255,115,115); "Starting" -> gold; else -> Color.rgb(134,150,168) }
         dpiButton.text = android.text.SpannableString("● DPI").apply { setSpan(android.text.style.ForegroundColorSpan(indicator), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
@@ -967,7 +1143,7 @@ class MainActivity : Activity() {
         ArenaDialog.Builder(this).setTitle("Sound").setView(box).setPositiveButton("Done", null).show()
     }
     private fun settingsDialog(): android.app.Dialog {
-        val dialog = android.app.Dialog(this)
+        val dialog = TvCursorDialog(this)
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; tag = "settings-shell"
             background = ArenaStyle.surface(this@MainActivity)
@@ -997,7 +1173,7 @@ class MainActivity : Activity() {
         }
         fun settingButton(label:String,primary:Boolean=false,danger:Boolean=false,action:()->Unit)=Button(this).apply {
             text=AppStrings.t(label);isAllCaps=false;textSize=13f;typeface=Typeface.DEFAULT_BOLD;setTextColor(if(danger) ArenaStyle.red else if(primary) bg else this@MainActivity.text)
-            minWidth=0;minimumWidth=0;isFocusable=true;isFocusableInTouchMode=true;setPadding(dp(13),0,dp(13),0);background=ArenaStyle.button(this@MainActivity,primary,danger)
+            minWidth=0;minimumWidth=0;isFocusable = true; isFocusableInTouchMode = false;setPadding(dp(13),0,dp(13),0);background=ArenaStyle.button(this@MainActivity,primary,danger)
             layoutParams=LinearLayout.LayoutParams(-2,dp(42)).apply {marginStart=dp(7)};setOnClickListener {action()}
         }
         fun row(label: String, description: String, key: String? = null, default: Boolean = false, actionLabel:String?=null, action: (() -> Unit)? = null) {
@@ -1008,7 +1184,7 @@ class MainActivity : Activity() {
             if (description.isNotBlank()) labels.addView(TextView(this).apply { text = description; textSize = 12f; setPadding(0, dp(4), 0, 0); setTextColor(ArenaStyle.muted) })
             row.addView(labels, if(narrow) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0, -2, 1f))
             if (key != null) row.addView(Switch(this).apply {
-                contentDescription = label; isFocusable=true;isFocusableInTouchMode=true; isChecked = if (key == "dpi") routingMode() != "off" else prefs.getBoolean(key, default)
+                contentDescription = label; isFocusable = true; isFocusableInTouchMode = false; isChecked = if (key == "dpi") routingMode() != "off" else prefs.getBoolean(key, default)
                 if (key == "dpi") { dpiSwitch = this; tag = "dpi-settings-switch" }
                 switchMinWidth=dp(42);splitTrack=false
                 thumbDrawable=android.graphics.drawable.GradientDrawable().apply {shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(Color.WHITE);setSize(dp(20),dp(20))}
@@ -1050,6 +1226,16 @@ class MainActivity : Activity() {
                 0 -> {
                     heading("Application", "")
                     row("Language", "Choose the app display language.", action = { dialog.dismiss(); languageDialog() })
+                    row("Layout scale", "Resize app controls. The app reloads when you change this setting.", actionLabel = "${layoutScale}%") {
+                        themedMenu(null, "Layout scale", layoutScales.map { "${it}%" }) { index ->
+                            val scale = layoutScales[index]
+                            if (scale != layoutScale) {
+                                prefs.edit().putInt("layoutScale", scale).apply()
+                                dialog.dismiss()
+                                recreate()
+                            }
+                        }
+                    }
                     row("Restore session", "Remember open sites and the pane layout.", "restore", true)
                     row("Passcode", "Enter your four-digit password when the app starts.")
                     heading("Site list", "")
@@ -1109,8 +1295,11 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         if (android.os.Build.VERSION.SDK_INT >= 29) view.isForceDarkAllowed = false
     }
-    private fun closePane() {
-        val page = pages.remove(selectedKey) ?: return
+    private fun closeOtherTvTabs() {
+        if (leanback) pages.keys.filter { it != selectedKey }.forEach { removePane(it) }
+    }
+    private fun removePane(key: String) {
+        val page = pages.remove(key) ?: return
         pendingNavigations.remove(page)
         contentScripts.remove(page)?.remove()
         resourceErrors.remove(page)
@@ -1120,7 +1309,11 @@ class MainActivity : Activity() {
         addresses.remove(page)
         viewSites.remove(page); safetyWarnings.remove(page)
         (page.parent as? android.view.ViewGroup)?.removeView(page); page.destroy()
-        pageSites.remove(selectedKey)
+        pageSites.remove(key)
+    }
+    private fun closePane() {
+        if (selectedKey !in pages) return
+        removePane(selectedKey)
         selectedKey = pages.keys.firstOrNull() ?: ""
         val next = pages[selectedKey]
         browser = next ?: createPage()
@@ -1163,6 +1356,7 @@ class MainActivity : Activity() {
             return false
         }
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+
             if (fullVideo != null) { callback.onCustomViewHidden(); return }
             fullVideo = view; fullCallback = callback
             root.visibility = View.GONE
@@ -1182,25 +1376,19 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, AppStrings.t(s), Toast.LENGTH_SHORT).show()
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && ::browser.isInitialized) {
-            if (exitVideo()) return true
+            if (closeTvMenu() || exitVideo()) return true
+            if (expandedPane != null) {
+                expandedPane = null
+                renderPages()
+                return true
+            }
             if (browser.canGoBack()) { browser.goBack(); return true }
         }
         return super.onKeyDown(keyCode, event)
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Android TV can start an activity with no child focused.  Seed focus on
-        // the first remote press, then let Android's normal FocusFinder handle
-        // DPAD movement, Enter/OK and WebView controls.
-        if (leanback && event.action == KeyEvent.ACTION_DOWN && event.keyCode in setOf(
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
-            ) && (currentFocus == null || !currentFocus!!.isShown)) {
-            seedTvFocus()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        tvCursor?.dispatch(event) == true || super.dispatchKeyEvent(event)
+
     override fun onDestroy() { dpiProxy?.stop(); pages.values.distinct().forEach { it.destroy() }; if (pages.isEmpty() && ::browser.isInitialized) browser.destroy(); io.shutdownNow(); super.onDestroy() }
 }
 

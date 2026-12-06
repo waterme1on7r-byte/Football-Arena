@@ -1,5 +1,6 @@
 package app.footballarena.mobile
 
+import android.view.KeyEvent
 import android.webkit.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,6 +56,59 @@ class ExtraTvNavigationTest {
                 assertEquals("www.extrabet2113.com", android.net.Uri.parse(page.url).host)
                 assertTrue(page.url!!.contains("value=a%26b"))
                 assertEquals(0, mobileRequests)
+            }
+        }
+    }
+
+    @Test fun androidTvCursorScrollsThePage() {
+        InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("football-arena", 0).edit().clear()
+            .putBoolean("languageChosen", true).putBoolean("restore", false).putString("dpiMode", "off").commit()
+        val loaded = CountDownLatch(1)
+        lateinit var page: WebView
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                field("leanback").setBoolean(activity, true)
+                page = MainActivity::class.java.getDeclaredMethod("createPage").apply { isAccessible = true }.invoke(activity) as WebView
+                page.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        loaded.countDown()
+                    }
+                }
+                @Suppress("UNCHECKED_CAST") val pages = field("pages").get(activity) as MutableMap<String, WebView>
+                pages["tv-scroll-test"] = page
+                field("selectedKey").set(activity, "tv-scroll-test")
+                field("browser").set(activity, page)
+                MainActivity::class.java.getDeclaredMethod("renderPages").apply { isAccessible = true }.invoke(activity)
+                page.loadDataWithBaseURL(
+                    "https://tv-scroll.test/",
+                    "<html><body style='margin:0'><div style='height:3000px'>Long page</div></body></html>",
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
+            assertTrue("The test page should load", loaded.await(15, TimeUnit.SECONDS))
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertTrue(
+                    "The fixture should be taller than its viewport (view=${page.height}, content=${page.contentHeight})",
+                    page.contentHeight > page.height
+                )
+                val cursor = TvCursor(activity.window)
+                cursor.show()
+                val position = IntArray(2)
+                val decorPosition = IntArray(2)
+                page.getLocationOnScreen(position)
+                activity.window.decorView.getLocationOnScreen(decorPosition)
+                TvCursor::class.java.getDeclaredField("x").apply { isAccessible = true }
+                    .setFloat(cursor, position[0] - decorPosition[0] + page.width / 2f)
+                TvCursor::class.java.getDeclaredField("y").apply { isAccessible = true }
+                    .setFloat(cursor, position[1] - decorPosition[1] + page.height / 2f)
+                assertTrue(cursor.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)))
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                assertTrue("The TV cursor should scroll the page under it", page.scrollY > 0)
             }
         }
     }
