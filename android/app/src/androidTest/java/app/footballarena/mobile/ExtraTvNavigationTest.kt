@@ -64,6 +64,7 @@ class ExtraTvNavigationTest {
         InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("football-arena", 0).edit().clear()
             .putBoolean("languageChosen", true).putBoolean("restore", false).putString("dpiMode", "off").commit()
         val loaded = CountDownLatch(1)
+        val scrollable = CountDownLatch(1)
         lateinit var page: WebView
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -72,6 +73,14 @@ class ExtraTvNavigationTest {
                 page.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
                         loaded.countDown()
+                        fun waitForLayout(remaining: Int) {
+                            if (view.height > 0 && view.contentHeight > view.height) {
+                                scrollable.countDown()
+                            } else if (remaining > 0) {
+                                view.postDelayed({ waitForLayout(remaining - 1) }, 50)
+                            }
+                        }
+                        view.post { waitForLayout(40) }
                     }
                 }
                 @Suppress("UNCHECKED_CAST") val pages = field("pages").get(activity) as MutableMap<String, WebView>
@@ -88,6 +97,7 @@ class ExtraTvNavigationTest {
                 )
             }
             assertTrue("The test page should load", loaded.await(15, TimeUnit.SECONDS))
+            assertTrue("The fixture should become scrollable after WebView layout", scrollable.await(3, TimeUnit.SECONDS))
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 assertTrue(
