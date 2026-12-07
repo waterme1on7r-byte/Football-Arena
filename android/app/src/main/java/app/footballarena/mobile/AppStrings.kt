@@ -25,6 +25,8 @@ object AppStrings {
             "Site list" to "Site listesi",
             "Site list transfer" to "Dışa aktar / İçe aktar",
             "Choose the app display language." to "Uygulamanın görüntüleme dilini seçin.",
+            "SCROLL" to "KAYDIR",
+            "Scroll zone. Use Up and Down to scroll the page." to "Kaydırma alanı. Sayfayı kaydırmak için yukarı ve aşağı tuşlarını kullanın.",
             "Remember open sites and the pane layout." to "Açık siteleri ve bölme düzenini hatırla.",
             "Enter your four-digit password when the app starts." to "Açılışta dört haneli şifrenizi girin.",
             "Save your sites or load a saved list." to "Sitelerinizi kaydedin veya kayıtlı listenizi yükleyin.",

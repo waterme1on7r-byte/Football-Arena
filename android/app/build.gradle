@@ -17,8 +17,8 @@ android {
         minSdk 23
         targetSdk 35
         // Keep Android's install ordering monotonic while presenting the shared product version.
-        versionCode 10001
-        versionName '1.0.1'
+        versionCode 10002
+        versionName '1.0.2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 }

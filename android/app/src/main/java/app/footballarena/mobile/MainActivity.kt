@@ -663,7 +663,7 @@ class MainActivity : Activity() {
                 // Deliberately reserve a visible remote-only scroll zone so page content
                 // keeps normal four-direction cursor navigation everywhere else.
                 viewport.addView(TextView(this).apply {
-                    text = "⌃\n\nSCROLL\n\n⌄"
+                    text = "⌃\n\n${AppStrings.t("SCROLL")}\n\n⌄"
                     gravity = Gravity.CENTER
                     textAlignment = View.TEXT_ALIGNMENT_CENTER
                     textSize = 10f
@@ -675,7 +675,7 @@ class MainActivity : Activity() {
                         setStroke(dp(1), Color.rgb(76, 104, 134))
                         cornerRadius = dp(7).toFloat()
                     }
-                    contentDescription = "Scroll zone. Use Up and Down to scroll the page."
+                    contentDescription = AppStrings.t("Scroll zone. Use Up and Down to scroll the page.")
                     isClickable = false
                     isFocusable = false
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
