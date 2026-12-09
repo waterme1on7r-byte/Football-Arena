@@ -549,6 +549,14 @@ async function clearTemp() {
   ]);
   await Promise.race([Promise.allSettled([wipe(session.fromPartition(PARTITION)), wipe(session.defaultSession)]), new Promise(r => setTimeout(r, 4000))]);
 }
+let restarting = false;
+ipcMain.handle("app:restart", async () => {
+  if (restarting) return;
+  restarting = true;
+  await clearTemp();
+  app.relaunch();
+  app.exit(0);
+});
 app.on("before-quit", e => {
   if (cleaned || !S.clearOnExit || updater.installing()) return;   // (restart-to-update leaves at once)
   cleaned = true; e.preventDefault();

@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("arena", {
   navigate: (id, url) => ipcRenderer.send("view:navigate", id, url),
   openPlayer: id => ipcRenderer.invoke("player:open", id),
   reload: id => ipcRenderer.send("view:reload", id),
+  restartApp: () => ipcRenderer.invoke("app:restart"),
   overlay: on => ipcRenderer.send("overlay", !!on),
   exportSites: text => ipcRenderer.invoke("sites:export", text),
   importSites: () => ipcRenderer.invoke("sites:import"),

@@ -349,6 +349,7 @@ $("#form").onsubmit = () => {
 /* ---------- toolbar ---------- */
 $("#layout").onclick = e => { const b = e.target.closest("button"); if (b) { layout = +b.dataset.l; mainId = null; sync(); } };
 $("#closeAll").onclick = () => { open = []; tmp = []; maxId = null; mainId = null; sync(); };
+$("#restartApp").onclick = () => arena.restartApp();
 const exportSites = () => arena.exportSites(JSON.stringify(sites.map(({ name, url, quick }) => quick ? { name, url, quick } : { name, url }), null, 2));
 const importSites = async () => {
   const text = await arena.importSites(); if (!text) return;
