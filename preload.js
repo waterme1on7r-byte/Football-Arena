@@ -2,8 +2,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("arena", {
   update: list => ipcRenderer.send("views:update", list),
   navigate: (id, url) => ipcRenderer.send("view:navigate", id, url),
-  openPlayer: id => ipcRenderer.invoke("player:open", id),
   reload: id => ipcRenderer.send("view:reload", id),
+  zoom: (id, delta) => ipcRenderer.send("view:zoom", id, delta),
+  zoomReset: id => ipcRenderer.send("view:zoom-reset", id),
   restartApp: () => ipcRenderer.invoke("app:restart"),
   overlay: on => ipcRenderer.send("overlay", !!on),
   exportSites: text => ipcRenderer.invoke("sites:export", text),
@@ -30,6 +31,7 @@ contextBridge.exposeInMainWorld("arena", {
   onCfg: cb => ipcRenderer.on("settings:changed", (_e, d) => cb(d)),
   focusPane: id => ipcRenderer.send("view:focus", id),
   onFocus: cb => ipcRenderer.on("pane:focus", (_e, id) => cb(id)),
+  onZoom: cb => ipcRenderer.on("pane:zoom", (_e, d) => cb(d)),
   // parental passcode + kill switch
   lockTry: code => ipcRenderer.invoke("lock:try", code),
   lockSet: (current, next) => ipcRenderer.invoke("lock:set", { current, next }),

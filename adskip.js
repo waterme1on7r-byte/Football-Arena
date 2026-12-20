@@ -20,7 +20,9 @@
   function scan() {
     if (document.hidden || window.__faAdOff) return;   // __faAdOff: switched off in Settings
     const now = Date.now();
-    for (const e of document.querySelectorAll("button,a,[role=button],div,span,p")) {
+    // Avoid walking every text node on every pass; ad controls are normally
+    // buttons/links (and this keeps live-stream pages much lighter).
+    for (const e of document.querySelectorAll("button,a,[role=button]")) {
       if (e.childElementCount > 3 || e.disabled || e.getAttribute("aria-disabled") === "true") continue;
       const raw = (e.textContent || "").trim(); if (!raw || raw.length > 24) continue;
       const t = raw.toLocaleLowerCase("tr");
@@ -41,7 +43,7 @@
   (document.head || document.documentElement).append(style);
 
   let timer = 0;
-  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(scan, 400); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "disabled"] });
-  setInterval(scan, 1500);
+  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(scan, 700); }).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(scan, 3000);
   scan();
 })();

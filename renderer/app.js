@@ -136,16 +136,12 @@ function makePane(s) {
   const changed = () => { store.set("fa.audio", audio); pushViews(); };
   paintAudio();
   const mb = mk("", "Make this the main pane", () => { mainId = mainId === s.id ? null : s.id; render(); }, ICON_MAIN); mb.classList.add("mainBtn");
+  const zoomLabel = mk("100%", "Reset zoom", () => arena.zoomReset(s.id));
+  zoomLabel.classList.add("zoomLabel");
   bar.append(t, a, spk, vol, mb,
-    mk("▶", "Open in Arena Player", async event => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      let message;
-      try { message = await arena.openPlayer(s.id); }
-      catch { message = "Couldn’t capture this video. Try another stream or pane."; }
-      finally { button.disabled = false; }
-      if (message) alert(FA_I18N.t(message));
-    }),
+    mk("−", "Zoom out", () => arena.zoom(s.id, -1)),
+    zoomLabel,
+    mk("+", "Zoom in", () => arena.zoom(s.id, 1)),
     mk("↻", "Reload", () => arena.reload(s.id)),
     mk("⛶", "Maximize", () => { maxId = maxId === s.id ? null : s.id; render(); }),
     mk("✕", "Close", () => toggle(s.id)));
@@ -153,6 +149,11 @@ function makePane(s) {
   p.append(bar, el("div", "slot"));
   return p;
 }
+if (arena.onZoom) arena.onZoom(({ id, factor }) => {
+  const p = panes.get(String(id));
+  const b = p?.querySelector(".zoomLabel");
+  if (b && Number.isFinite(+factor)) b.textContent = Math.round(+factor * 100) + "%";
+});
 function render() {
   const m = $("#stage");
   for (const [id, p] of panes) if (!open.includes(id)) { p.remove(); panes.delete(id); urls.delete(id); }

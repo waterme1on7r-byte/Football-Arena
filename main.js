@@ -7,7 +7,6 @@ const dpi = require("./dpi");
 const { validateRemote } = require("./remote");
 const cfgmod = require("./settings");
 const updater = require("./updater");
-const { closePlayer, openPlayer } = require("./player");
 let AD_SKIP = "";
 try { AD_SKIP = fs.readFileSync(path.join(__dirname, "adskip.js"), "utf8"); } catch {}
 
@@ -39,12 +38,11 @@ if (PERF === "lite") app.commandLine.appendSwitch("enable-low-end-device-mode");
 const PARTITION = "persist:arena";
 const views = new Map();   // id -> WebContentsView (one real browser view per open site)
 const meta = new Map();    // id -> { failed, popups: [] }
-let playerAudioId = null;
 let win = null, lastList = [], overlay = false, fsId = null, focusedId = null;
 
 // Volume per pane: Electron can only mute a page, so the volume is set on the <video>/<audio> elements inside it
 // (and inside every frame, since players usually live in an iframe). Players that reset their own volume are re-set every 1.5 s.
-const volJs = v => `(()=>{window.__faVol=${v};if(!window.__faVolInit){window.__faVolInit=1;const ap=()=>{for(const e of document.querySelectorAll("video,audio")){try{if(Math.abs(e.volume-window.__faVol)>.01)e.volume=window.__faVol}catch{}}};window.__faVolApply=ap;setInterval(ap,1500);for(const ev of ["play","loadedmetadata"])document.addEventListener(ev,ap,true)}window.__faVolApply()})()`;
+const volJs = v => `(()=>{window.__faVol=${v};if(!window.__faVolInit){window.__faVolInit=1;const ap=()=>{for(const e of document.querySelectorAll("video,audio")){try{if(Math.abs(e.volume-window.__faVol)>.01)e.volume=window.__faVol}catch{}}};window.__faVolApply=ap;setInterval(ap,3000);for(const ev of ["play","loadedmetadata"])document.addEventListener(ev,ap,true)}window.__faVolApply()})()`;
 function pushVolume(wc, v) {
   try { for (const f of wc.mainFrame.framesInSubtree) f.executeJavaScript(volJs(v)).catch(() => {}); } catch {}
 }
@@ -60,7 +58,9 @@ function createView(id, url) {
       nodeIntegration: false,
       sandbox: true,
       autoplayPolicy: "no-user-gesture-required",
-      backgroundThrottling: false,
+      // Keep inactive/hidden pages eligible for Chromium's background throttling.
+      // The focused/visible pane is unthrottled by applyList when it is laid out.
+      backgroundThrottling: true,
       spellcheck: false,
       webgl: PERF !== "lite",
     },
@@ -127,7 +127,6 @@ function createView(id, url) {
 function destroyView(id) {
   const v = views.get(id);
   if (!v) return;
-  closePlayer(v.webContents);
   views.delete(id); meta.delete(id); if (focusedId === id) focusedId = null;
   try { win.contentView.removeChildView(v); } catch {}
   try { v.webContents.close(); } catch {}
@@ -145,7 +144,7 @@ function applyList() {
     if (!v || fsId === it.id) continue;
     v.setBounds({ x: it.x, y: it.y, width: it.width, height: it.height });
     v.setVisible(it.visible && !overlay);
-    v.webContents.setAudioMuted(it.id === playerAudioId || !it.visible || it.muted || (only && it.id !== foc));
+    v.webContents.setAudioMuted(!it.visible || it.muted || (only && it.id !== foc));
     const m = meta.get(it.id);
     if (m && m.vol !== it.volume) { m.vol = it.volume; pushVolume(v.webContents, it.volume); }
     // a page hidden on purpose (another one is maximized) is allowed to slow down
@@ -176,6 +175,20 @@ ipcMain.on("view:reload", (_e, id) => {
   if (!v) return;
   if (m && m.failed) { const u = m.failed; m.failed = null; v.webContents.loadURL(u).catch(() => {}); }
   else v.webContents.reload();
+});
+ipcMain.on("view:zoom", (_e, id, delta) => {
+  const v = views.get(String(id));
+  if (!v || !Number.isFinite(+delta)) return;
+  const current = v.webContents.getZoomFactor();
+  const next = Math.max(0.5, Math.min(3, +(current + Math.sign(+delta) * 0.1).toFixed(2)));
+  v.webContents.setZoomFactor(next);
+  send("pane:zoom", { id: String(id), factor: next });
+});
+ipcMain.on("view:zoom-reset", (_e, id) => {
+  const v = views.get(String(id));
+  if (!v) return;
+  v.webContents.setZoomFactor(1);
+  send("pane:zoom", { id: String(id), factor: 1 });
 });
 ipcMain.on("overlay", (_e, on) => { overlay = !!on; applyList(); });
 ipcMain.on("view:focus", (_e, id) => { id = String(id); if (views.has(id) && focusedId !== id) { focusedId = id; applyList(); send("pane:focus", id); } });
@@ -303,7 +316,7 @@ function setChat(open) {
   chatOpen = open;
   if (open) {
     if (!chatView) {
-      chatView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "chatpreload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" } });
+      chatView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "chatpreload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true, autoplayPolicy: "no-user-gesture-required" } });
       chatView.setBackgroundColor("#0b0f14");
       const wc = chatView.webContents;
       wc.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -414,17 +427,6 @@ function applyMinVersion(min) {
 
 // ---- settings: the window asks, main validates, saves and applies ----
 const fromWin = e => win && !win.isDestroyed() && e.sender === win.webContents;
-ipcMain.handle("player:open", async (event, id) => {
-  if (!fromWin(event) || locked || blockedMin) return;
-  const pane = lastList.find(item => item.id === id && item.visible);
-  const view = views.get(id);
-  if (!pane || !view) return;
-  return openPlayer(win, view.webContents, {
-    language: S.language, volume: pane.volume, muted: pane.muted,
-    onReady() { playerAudioId = id; applyList(); },
-    onClose() { if (playerAudioId === id) { playerAudioId = null; applyList(); } },
-  });
-});
 ipcMain.on("settings:get", e => { e.returnValue = pub(); });
 function applySettings(old) {
   if (old.audio.focusOnly !== S.audio.focusOnly) { applyList(); send("pane:focus", S.audio.focusOnly ? effectiveFocus() : null); }
@@ -535,7 +537,7 @@ app.whenReady().then(() => {
     if (fsId && views.get(fsId)) { const [w, h] = win.getContentSize(); views.get(fsId).setBounds({ x: 0, y: 0, width: w, height: h }); }
     if (chatView && chatOpen) chatView.setBounds(chatBounds());
   });
-  win.on("closed", () => { views.clear(); meta.clear(); win = null; closePlayer(); });
+  win.on("closed", () => { views.clear(); meta.clear(); win = null; });
 });
 
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
