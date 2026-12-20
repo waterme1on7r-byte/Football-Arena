@@ -1,0 +1,99 @@
+<div id="edge-v9-preview" class="viz-dotted-background">
+  <header>
+    <label>Dock edge <select><option>Right</option><option>Left</option><option>Top</option></select></label>
+    <button type="button" data-action="peek">Peek</button>
+  </header>
+  <div class="desktop" data-edge="Right">
+    <aside class="panel">
+      <h3>Work</h3>
+      <div class="content"><span>Release notes</span><span>Launch checklist</span></div>
+      <button type="button" data-action="add">＋ Add item</button>
+      <div class="add-menu" hidden>
+        <button type="button" data-action="back">‹ Back to folder</button>
+        <button type="button" data-item="note">Add note</button>
+        <button type="button" data-item="checklist">Add checklist</button>
+        <button type="button" data-item="reminder">Add reminder</button>
+      </div>
+      <form hidden><label><span></span><input required></label><button>Add</button></form>
+    </aside>
+    <nav class="dock" aria-label="Edge Dock">
+      <div><button type="button" data-folder="Work" aria-label="Work" aria-expanded="true" data-tooltip="Work"><i data-lucide="folder"></i></button><div class="items" data-items="Work"></div></div>
+      <div><button type="button" data-folder="Personal" aria-label="Personal" aria-expanded="false" data-tooltip="Personal"><i data-lucide="folder"></i></button><div class="items" data-items="Personal" hidden></div></div>
+    </nav>
+    <button class="handle" type="button" aria-label="Reveal dock" hidden>••</button>
+  </div>
+</div>
+<style>
+#edge-v9-preview {color:#f4f4f5;font:14px system-ui;background-color:#121316;border-radius:14px;overflow:hidden}
+#edge-v9-preview [hidden]{display:none!important}
+#edge-v9-preview header{display:flex;gap:12px;align-items:center;padding:12px;background:#202125}
+#edge-v9-preview button,#edge-v9-preview select,#edge-v9-preview input{font:inherit;color:inherit;background:#2b2c30;border:1px solid #5a5b60;border-radius:9px;padding:7px}
+#edge-v9-preview .desktop{position:relative;min-height:395px;display:flex;align-items:flex-start;justify-content:flex-end;gap:10px;padding-top:44px}
+#edge-v9-preview .panel{background:#232427;border:1px solid #53545b;border-radius:17px;padding:13px;width:min(54%,270px)}
+#edge-v9-preview .content,#edge-v9-preview .add-menu{display:grid;gap:8px;margin:10px 0}
+#edge-v9-preview .dock{background:#252629;border:1px solid #56575b;border-right:0;border-radius:18px 0 0 18px;padding:8px;display:grid;gap:7px}
+#edge-v9-preview .dock button{display:grid;place-items:center;width:42px;height:42px;padding:0}
+#edge-v9-preview .dock [aria-expanded=true]{border-color:#ff935a}
+#edge-v9-preview .items{display:grid;justify-items:center;gap:4px;overflow:hidden}
+#edge-v9-preview .items button{width:33px;height:33px;border-radius:50%;border-color:#6c949b}
+#edge-v9-preview .handle{align-self:flex-start;border-radius:10px 0 0 10px;color:#ff935a}
+#edge-v9-preview [data-edge=Left]{flex-direction:row-reverse}
+#edge-v9-preview [data-edge=Left] .dock{border:1px solid #56575b;border-left:0;border-radius:0 18px 18px 0}
+#edge-v9-preview [data-edge=Top]{flex-direction:column-reverse;justify-content:flex-end;align-items:center;padding-top:0}
+#edge-v9-preview [data-edge=Top] .dock{display:flex;border:1px solid #56575b;border-top:0;border-radius:0 0 18px 18px}
+#edge-v9-preview input{width:100%;box-sizing:border-box;margin:6px 0}
+</style>
+<script>
+{
+ const root=document.getElementById("edge-v9-preview"),find=s=>root.querySelector(s);
+ const dock=find(".dock"),panel=find(".panel"),handle=find(".handle"),menu=find(".add-menu"),form=find("form");
+ const data={Work:[["Release notes","note"],["Launch checklist","checklist"]],Personal:[["Weekend plans","note"],["Call Sam","reminder"]]};
+ const icons={note:"file-text",checklist:"list-checks",reminder:"bell"};
+ let active="Work",wanted=active,busy=false,peek=false,type;
+ const list=name=>find('[data-items="'+name+'"]');
+ function populate(name){
+  const fragment=document.createDocumentFragment();
+  for(const [title,kind] of data[name]){
+   const button=document.createElement("button"),icon=document.createElement("i");
+   button.type="button";button.dataset.tooltip=title;button.setAttribute("aria-label",title);
+   icon.dataset.lucide=icons[kind];button.append(icon);
+   button.onclick=()=>{panel.hidden=false;find("h3").textContent=title;find(".content").textContent=kind;menu.hidden=true;form.hidden=true;find('[data-action="add"]').hidden=true};
+   fragment.append(button);
+  }
+  list(name).replaceChildren(fragment);globalThis.lucide?.createIcons({attrs:{width:16,height:16}});
+ }
+ function showFolder(){
+  panel.hidden=peek||!active;menu.hidden=true;form.hidden=true;find(".content").hidden=false;
+  if(!active)return;
+  find("h3").textContent=active;
+  find(".content").replaceChildren(...data[active].map(([title])=>Object.assign(document.createElement("span"),{textContent:title})));
+  find('[data-action="add"]').hidden=false;
+ }
+ async function motion(el,opening){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  await el.animate([{height:"0px",opacity:0},{height:el.scrollHeight+"px",opacity:1}],{duration:190,direction:opening?"normal":"reverse",easing:"ease-out"}).finished;
+ }
+ async function switchFolder(){
+  if(busy)return;busy=true;
+  while(active!==wanted){
+   if(active){const old=list(active);await motion(old,false);old.hidden=true;find('[data-folder="'+active+'"]').setAttribute("aria-expanded","false")}
+   active=wanted;showFolder();
+   if(active){const next=list(active);next.hidden=false;find('[data-folder="'+active+'"]').setAttribute("aria-expanded","true");await motion(next,true)}
+  }
+  busy=false;
+ }
+ function setPeek(value){peek=value;dock.hidden=value;handle.hidden=!value;showFolder()}
+ for(const button of root.querySelectorAll("[data-folder]"))button.onclick=()=>{wanted=wanted===button.dataset.folder?null:button.dataset.folder;void switchFolder()};
+ find("select").onchange=e=>{find(".desktop").dataset.edge=e.target.value};
+ find('[data-action="peek"]').onclick=()=>setPeek(!peek);
+ handle.onpointerenter=handle.onclick=()=>setPeek(false);
+ find('[data-action="add"]').onclick=()=>{
+  find("h3").textContent="Add item";find(".content").hidden=true;
+  find('[data-action="add"]').hidden=true;menu.hidden=false;form.hidden=true;
+ };
+ find('[data-action="back"]').onclick=()=>showFolder();
+ for(const button of menu.querySelectorAll("[data-item]"))button.onclick=()=>{type=button.dataset.item;find("h3").textContent=button.textContent;menu.hidden=true;form.hidden=false;form.querySelector("span").textContent="Title";form.querySelector("input").focus()};
+ form.onsubmit=e=>{e.preventDefault();const field=form.querySelector("input"),title=field.value.trim();if(!title||!active)return;data[active].push([title,type]);field.value="";populate(active);showFolder()};
+ Object.keys(data).forEach(populate);
+}
+</script>

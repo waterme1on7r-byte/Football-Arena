@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html><head>
+  <title>Edge Dock</title><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:">
+<link rel="stylesheet" href="dock.css"></head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="expand-editor" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+<symbol id="shrink-editor" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M8 16 17 7m-6 0h6v6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m6 12 4 4 8-8"/></symbol>
+</defs></svg>
+<div id="col">
+  <div id="dock" class="glass" aria-label="Edge Dock">
+    <div id="items"></div><div class="sep"></div>
+    <button class="rnd add find" data-a="search" aria-label="Search" aria-controls="panel" aria-expanded="false" data-tooltip="Search"><svg class="s" width="20" height="20"><use href="#search"/></svg></button>
+    <button class="rnd add" data-a="menu" aria-label="Add menu" aria-controls="panel" aria-expanded="false" data-tooltip="Add"><svg class="s" width="20" height="20"><use href="#plus"/></svg></button>
+  </div>
+  <button class="rnd glass" data-a="reminder-list" aria-label="Reminders" data-tooltip="Reminders"><svg class="s" width="18" height="18"><use href="#pack-bell"/></svg></button>
+  <button class="rnd glass" data-a="settings" aria-label="Settings" data-tooltip="Settings"><svg class="s" width="18" height="18"><use href="#settings"/></svg></button>
+  <div id="peek" class="glass" aria-hidden="true"></div>
+</div>
+<div id="panel" class="glass hid"></div>
+<div id="cap" class="glass hid"></div>
+<div id="folder-tools" class="glass" popover="auto" role="dialog" aria-label="Folder appearance"></div>
+<div id="dock-tooltip" class="glass" popover="manual" role="tooltip" aria-hidden="true"></div>
+<dialog id="image-preview" class="glass" aria-labelledby="image-preview-title">
+  <header class="image-preview-header">
+    <span class="image-preview-glyph" aria-hidden="true"><svg class="s" width="18" height="18"><use href="#pack-image"/></svg></span>
+    <div class="image-preview-identity"><h3 id="image-preview-title"></h3><span id="image-preview-dimensions"></span></div>
+    <button class="pill" data-a="copy-preview-image">Copy image</button>
+    <button class="edit-icon" data-a="close-image-preview" aria-label="Close preview" data-tooltip="Close"><svg class="s" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </header>
+  <div class="image-preview-stage" tabindex="0" aria-label="Image preview"><img alt=""></div>
+  <footer class="image-preview-footer">
+    <div class="image-preview-scale" role="group" aria-label="Image scale">
+      <button type="button" data-a="image-scale" data-scale="fit" aria-pressed="true">Fit</button>
+      <button type="button" data-a="image-scale" data-scale="actual" aria-pressed="false">100%</button>
+    </div>
+    <div id="image-preview-status" role="status"></div>
+  </footer>
+</dialog>
+<script src="icon-pack.js"></script>
+<script src="reminder-dock.js"></script>
+<script>
+installIconPack(document.querySelector("defs"));
+const C=["#ff6a3d","#3ddc97","#5ac8fa","#ff7fbf","#4f7cff","#2ed8ce","#a3e635","#818cf8","#a4b3c6","#c79266"];
+const COLOR_NAMES=["Orange","Green","Blue","Pink","Royal blue","Teal","Lime","Indigo","Slate","Brown"];
+const NOTE_COLOR="#ffe14d",CHECKLIST_COLOR="#bd83ff",REMINDER_COLOR="#f2f2f2";
+const ITEM_COLORS=[NOTE_COLOR,CHECKLIST_COLOR,REMINDER_COLOR,...C];
+const ITEM_COLOR_NAMES=["Yellow","Purple","White",...COLOR_NAMES];
+const defaultColor=kind=>kind==="checklist"?CHECKLIST_COLOR:NOTE_COLOR;
+function applyColorDefaults(){
+ // one-time reset so existing notes and checklists pick up their type colour
+ if(D.colorVersion!==2){for(const note of D.notes)note.color=defaultColor(note.kind);D.colorVersion=2}
+ const replaced={[NOTE_COLOR]:"#a3e635",[CHECKLIST_COLOR]:"#4f7cff","#fa5368":"#c79266"};
+ for(const folder of D.folders)folder.color=replaced[folder.color]??folder.color;
+}
+const swatches=(action,selected)=>{const palette=action==="fcolor"?C:ITEM_COLORS,names=action==="fcolor"?COLOR_NAMES:ITEM_COLOR_NAMES;return `<div class="dots" role="group" aria-label="Color">${palette.map((color,i)=>`<button type="button" class="dot ${selected===color?"on":""}" aria-label="${names[i]}" aria-pressed="${selected===color}" data-a="${action}" data-c="${color}" style="background:${color}"></button>`).join("")}</div>`};
+const choices=(key,label,selected,options)=>`<div class="segments preference-options" role="group" aria-label="${label}">${options.map(([value,name])=>`<button class="pill ${selected===value?"on":""}" data-a="preference" data-k="${key}" data-value="${value}" aria-pressed="${selected===value}">${name}</button>`).join("")}</div>`;
+const toggle=(key,label,on)=>`<button class="tg ${on?"on":""}" role="switch" aria-label="${label}" aria-checked="${on}" data-a="tg" data-k="${key}"></button>`;
+const $=s=>document.querySelector(s), id=()=>Math.random().toString(36).slice(2,9), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ic=n=>`<svg class="s" aria-hidden="true" width="18" height="18"><use href="#${n}"/></svg>`;
+const defaultNoteIcon=kind=>kind==="checklist"?"checklist":"note";
+const selectedIcon=(item,fallback)=>ICON_NAMES.has(item.icon)?item.icon:fallback;
+const noteIcon=note=>selectedIcon(note,defaultNoteIcon(note.kind));
+const folderIcon=folder=>selectedIcon(folder,"folder");
+const folderToolsButton=folder=>`<button class="edit-icon" type="button" data-a="folder-tools" popovertarget="folder-tools" aria-label="Folder appearance" data-tooltip="Folder appearance">${ic("pack-"+folderIcon(folder))}</button>`;
+const folderNameControl=folder=>`<button class="ttl folder-name" type="button" data-a="rename-folder" aria-label="Rename folder ${esc(folder.title)}" data-tooltip="Rename folder">${esc(folder.title)}</button>`;
+const iconChoices=(action,selected)=>`<div class="icon-picker-list">${ICON_PACK.map(([group,icons])=>`<fieldset><legend>${group}</legend><div class="icon-grid">${icons.map(([icon,name])=>`<button class="icon-choice" type="button" data-a="${action}" data-icon="${icon}" aria-label="${name}" data-tooltip="${name}" aria-pressed="${icon===selected}">${ic("pack-"+icon)}</button>`).join("")}</div></fieldset>`).join("")}</div>`;
+const iconPicker=(action,selected)=>`<details class="note-disclosure icon-picker" data-detail="icon"><summary>${ic("pack-"+selected)}<span>Icon</span><small>${ICON_NAMES.get(selected)}</small></summary>${iconChoices(action,selected)}</details>`;
+let D={notes:[],folders:[],set:{peek:true,lite:false,opacity:68,blur:false,login:false,edge:"right",size:"standard",hideAppIcon:true,alwaysOnTop:true,autoUpdate:true}},ui={v:null,nid:null,fid:null,q:""};
+let appIconVisibilityLabel="Hide app icon";
+let saveTimer=0;
+const flushSave=()=>{if(!saveTimer)return;clearTimeout(saveTimer);saveTimer=0;api.save(D)};
+const save=()=>{
+ // forget dividers that no longer sit between two items
+ if(D.dividers){const kept=new Set(dockItems().map(entry=>entry.key));D.dividers=D.dividers.filter(i=>kept.has("divider:"+i));if(D.dockOrder)D.dockOrder=D.dockOrder.filter(key=>!key.startsWith("divider:")||kept.has(key))}
+ clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=0;api.save(D)},350);
+};
+window.addEventListener("pagehide",flushSave);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)flushSave()});
+// a divider may only sit between two items: never first, last, or beside another divider
+function cleanDividers(entries){
+ const out=[];
+ for(const entry of entries)if(entry.kind!=="divider"||out.length&&out.at(-1).kind!=="divider")out.push(entry);
+ if(out.at(-1)?.kind==="divider")out.pop();
+ return out;
+}
+const fitsDivider=(keys,at)=>at>0&&at<keys.length&&!keys[at-1].startsWith("divider:")&&!keys[at].startsWith("divider:");
+function dividerSlot(){
+ const keys=dockItems().map(entry=>entry.key);
+ for(let at=keys.length-1;at>0;at--)if(fitsDivider(keys,at))return at;
+ return 0;
+}
+function addDivider(){
+ const at=dividerSlot();
+ if(!at)return;
+ const keys=dockItems().map(entry=>entry.key),divider=id();
+ keys.splice(at,0,"divider:"+divider);
+ D.dividers=[...(D.dividers??[]),divider];
+ D.dockOrder=keys;
+ save();
+}
+function removeDivider(key){
+ D.dividers=(D.dividers??[]).filter(i=>"divider:"+i!==key);
+ save();render();
+}
+const dockKey=(kind,item)=>kind+":"+item.id;
+function dockItems(){
+ const entries=[...D.folders.map(item=>({kind:"folder",item})),...D.notes.filter(item=>!item.folder).map(item=>({kind:"note",item})),...(D.dividers??[]).map(i=>({kind:"divider",item:{id:i}}))].map(entry=>({...entry,key:dockKey(entry.kind,entry.item)}));
+ const remaining=new Map(entries.map(entry=>[entry.key,entry]));
+ const ordered=[];
+ for(const key of D.dockOrder??[]){if(remaining.has(key)){ordered.push(remaining.get(key));remaining.delete(key)}}
+ return cleanDividers(ordered.concat([...remaining.values()]));
+}
+const noteById=i=>D.notes.find(n=>n.id==i), fold=i=>D.folders.find(f=>f.id==i);
+const activeEditorFolder=()=>ui.v==="editor"?fold(noteById(ui.nid)?.folder):null;
+function checklistProgress(items){
+ const total=items.length;
+ const done=items.filter(item=>item.d).length;
+ return {done,total,percent:total?Math.round(done/total*100):0};
+}
+const progressText=({done,total})=>total?`${done}/${total}`:"";
+const folderProgress=notes=>checklistProgress(notes.flatMap(note=>note.items));
+const deadlineFormat=new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"});
+const hasDeadline=note=>Number.isFinite(note.due);
+const deadlineText=note=>hasDeadline(note)?`Due ${deadlineFormat.format(note.due)}`:"";
+const deadlineInputValue=note=>{
+ if(!hasDeadline(note))return "";
+ const deadline=new Date(note.due);
+ return new Date(note.due-deadline.getTimezoneOffset()*60000).toISOString().slice(0,16);
+};
+const deadlineBadge=note=>hasDeadline(note)?`<span class="deadline-badge" role="img" aria-label="${esc(deadlineText(note))}" data-tooltip="${esc(deadlineText(note))}">${ic("clock")}</span>`:"";
+const noteRing=(note,color=note.color,progress=checklistProgress(note.items))=>ring(false,progress.percent,color,deadlineBadge(note),noteIcon(note));
+const noteIndicators=(note,progress=checklistProgress(note.items))=>[
+ progress.total?`${progress.done} of ${progress.total} tasks done`:"",
+ deadlineText(note)
+].filter(Boolean).join(", ");
+function ring(sq,p,c,badge="",icon=sq?"folder":"note"){const sh=sq?'<rect x="3" y="3" width="50" height="50" rx="15"':'<circle cx="28" cy="28" r="25"';
+ return `<div class="rg" style="--ring-color:${c}"><svg viewBox="0 0 56 56" ${sq?'':'style="transform:rotate(-90deg)"'}>${sh} class="t" pathLength="100"/>${sh} class="v" pathLength="100" stroke-dasharray="${p} 100" ${p===0?'visibility="hidden"':""} style="stroke:${c};color:${c}"/></svg><svg class="s ic"><use href="#pack-${icon}"/></svg>${badge}</div>`}
+const motionOff=()=>D.set.lite||matchMedia("(prefers-reduced-motion: reduce)").matches;
+function foldMotion(list,opening,fast=false){
+ if(motionOff())return Promise.resolve();
+ const horizontal=D.set.edge==="top";
+ const size=horizontal?"width":"height";
+ const full=horizontal?list.offsetWidth:list.offsetHeight;
+ list.classList.add("dock-folder-notes-moving");
+ const animation=list.animate([
+  {[size]:"0px",opacity:0},
+  {[size]:full+"px",opacity:1}
+ ],{duration:fast?150:240,easing:"cubic-bezier(.22,.8,.25,1)",direction:opening?"normal":"reverse"});
+ return animation.finished.catch(()=>{}).finally(()=>list.classList.remove("dock-folder-notes-moving"));
+}
+function dock(){let h="";const expandedFolder=ui.v==="folder"?fold(ui.fid):ui.v==="menu"?fold(ui.menuFolder):activeEditorFolder();
+ const items=$("#items");
+ const prevNotes=items.querySelector(".dock-folder-notes:not(.dock-folder-notes-leaving)");
+ const prevExpandedId=items.dataset.expandedFolder||"";
+ const entries=dockItems();
+ for(const {kind,item,key} of entries){
+ if(kind==="divider"){
+ h+=`<button class="it divider" type="button" draggable="true" data-order-key="${key}" data-hover-name="Drag to move, right-click to remove" aria-label="Divider. Press Delete to remove."></button>`;
+ }else if(kind==="folder"){
+ const f=item;
+ h+='<div class="dock-folder-entry">';const children=D.notes.filter(x=>x.folder==f.id),n=children.length;const expanded=expandedFolder?.id===f.id;
+ const progress=folderProgress(children);
+ h+=`<button class="it ${(ui.fid==f.id&&ui.v==='folder')||expanded?'act':''}" data-a="folder" data-id="${f.id}" data-drop="${f.id}" draggable="true" data-order-key="${key}" data-hover-name="${D.set.blur?"Folder":esc(f.title)}" aria-label="${D.set.blur?"Folder":esc(f.title)}, ${n} ${n===1?"note":"notes"}${progress.total?`, ${progress.done} of ${progress.total} tasks done`:""}">${ring(true,progress.percent,f.color,"",folderIcon(f))}<span class="bd">${n}</span></button>`;
+ if(expanded)h+=`<div class="dock-folder-notes" role="group" aria-label="Notes in ${D.set.blur?"folder":esc(f.title)}">${children.map(note=>{
+  const name=D.set.blur?"Note":esc(note.title);
+  const indicators=noteIndicators(note);
+  const current=ui.v==="editor"?note.id===ui.nid:note.id===(ui.previewId&&children.some(child=>child.id===ui.previewId)?ui.previewId:children[0]?.id);
+  return `<button class="it folder-note-tile ${current?"act":""}" data-a="note" data-id="${note.id}" draggable="true" data-order-key="note:${note.id}" data-hover-name="${name}" aria-label="${name}${indicators?", "+esc(indicators):""}" ${current?'aria-current="true"':""}>${noteRing(note)}</button>`;
+ }).join("")}</div>`;
+ h+="</div>";
+ }else{
+ const n=item;
+ const progress=checklistProgress(n.items), indicators=noteIndicators(n,progress);
+ h+=`<button class="it ${ui.v==='editor'&&ui.nid===n.id?'act':''}" draggable="true" data-a="note" data-id="${n.id}" data-order-key="${key}" data-hover-name="${D.set.blur?"Note":esc(n.title)}" aria-label="${D.set.blur?"Note":esc(n.title)}${indicators?`, ${esc(indicators)}`:""}">${noteRing(n,n.color,progress)}</button>`;
+ }
+ }
+ const newExpandedId=expandedFolder?.id||"";
+ if(items._html!==h){
+  hideDockTooltip();
+  if(prevNotes&&!prevNotes.hidden&&prevExpandedId&&prevExpandedId!==newExpandedId){
+   const leaving=prevNotes.cloneNode(true);
+   leaving.classList.add("dock-folder-notes-leaving");
+   items.innerHTML=h;
+   const entry=items.querySelector(`[data-id="${prevExpandedId}"]`)?.closest(".dock-folder-entry");
+   (entry??items).appendChild(leaving);
+   const switching=Boolean(newExpandedId);
+   const closing=foldMotion(leaving,false,switching).then(()=>leaving.remove());
+   items._html=h;items.dataset.expandedFolder=newExpandedId;
+   if(switching){
+    // Open the next folder only after the old one has folded away, so they never cross.
+    const fresh=items.querySelector(".dock-folder-notes:not(.dock-folder-notes-leaving)");
+    if(fresh&&!motionOff()){
+     fresh.hidden=true;
+     void closing.then(()=>{if(!fresh.isConnected)return;fresh.hidden=false;foldMotion(fresh,true)});
+    }
+   }
+  }else{
+   items.innerHTML=h;
+   items._html=h;
+   items.dataset.expandedFolder=newExpandedId;
+   if(newExpandedId&&newExpandedId!==prevExpandedId){
+    const fresh=items.querySelector(".dock-folder-notes");
+    if(fresh)foldMotion(fresh,true);
+   }
+  }
+ }
+ const colors=entries.filter(entry=>entry.kind!=="divider").map(({item})=>item.color);
+ const pending=reminderState?.items.filter(item=>!item.completedAt)??[];
+ const reminderColor=pending[0]?.color||REMINDER_COLOR;
+ if(pending.length)colors.push(reminderColor);
+ colors.push("#fff");
+ $("#peek").innerHTML=colors.map(color=>`<i style="color:${color}"></i>`).join("");
+}
+const noteRowContents=note=>{
+ const progress=checklistProgress(note.items);
+ return `${noteRing(note,note.color,progress)}<span class="nm">${esc(note.title)}</span>${progress.total?`<em>${progressText(progress)}</em>`:""}`;
+};
+const row=n=>`<button class="row sm" data-a="note" data-id="${n.id}">${noteRowContents(n)}</button>`;
+
+
+let tooltipTarget;
+function hideDockTooltip(){
+ const hint=$("#dock-tooltip");
+ tooltipTarget=null;
+ if(hint.matches(":popover-open"))hint.hidePopover();
+}
+
+function showDockTooltip(tile){
+ const inDock=tile.hasAttribute("data-hover-name");
+ if(inDock&&$("#col").classList.contains("peek"))return;
+ const tooltip=$("#dock-tooltip"),target=tile.getBoundingClientRect();
+ const name=tile.dataset.hoverName??tile.dataset.tooltip;
+ if(!name)return;
+ tooltipTarget=tile;
+ tooltip.textContent=name;
+ if(!tooltip.matches(":popover-open"))tooltip.showPopover();
+ const below=inDock&&D.set.edge==="top"||
+  tile.matches(".preview-expand")&&target.bottom+tooltip.offsetHeight+13<=innerHeight;
+ const left=inDock&&!below?(D.set.edge==="left"?target.right+8:target.left-tooltip.offsetWidth-8)
+  :target.left+(target.width-tooltip.offsetWidth)/2;
+ const top=inDock&&!below?target.top+(target.height-tooltip.offsetHeight)/2:
+  !below&&target.top>=tooltip.offsetHeight+10?target.top-tooltip.offsetHeight-7:target.bottom+7;
+ tooltip.style.left=`${Math.max(6,Math.min(left,innerWidth-tooltip.offsetWidth-6))}px`;
+ tooltip.style.top=`${Math.max(6,Math.min(top,innerHeight-tooltip.offsetHeight-6))}px`;
+}
+
+const tooltipSelector="[data-tooltip],[data-hover-name]";
+document.addEventListener("pointerover",event=>{
+ const tile=event.target.closest(tooltipSelector);
+ if(tile&&!tile.contains(event.relatedTarget))showDockTooltip(tile);
+});
+document.addEventListener("pointerout",event=>{
+ if(tooltipTarget===event.target.closest(tooltipSelector)&&!tooltipTarget?.contains(event.relatedTarget))hideDockTooltip();
+});
+document.addEventListener("focusin",event=>{
+ const tile=event.target.closest(tooltipSelector);
+ if(tile?.matches(":focus-visible"))showDockTooltip(tile);
+});
+document.addEventListener("focusout",event=>{if(tooltipTarget?.contains(event.target))hideDockTooltip()});
+document.addEventListener("scroll",hideDockTooltip,true);
+document.addEventListener("click",hideDockTooltip);
+const dockItemsElement=$("#items");
+const peekStrip=$("#peek");
+new ResizeObserver(()=>{
+ const bounds=dockItemsElement.getBoundingClientRect();
+ peekStrip.style.setProperty("--peek-length",`${D.set.edge==="top"?bounds.width:bounds.height}px`);
+}).observe(dockItemsElement);
+dockItemsElement.addEventListener("wheel",event=>{
+ if(!event.deltaY||event.deltaX||dockItemsElement.scrollWidth<=dockItemsElement.clientWidth)return;
+ event.preventDefault();
+ dockItemsElement.scrollLeft+=(D.set.edge==="right"?-1:1)*event.deltaY;
+},{passive:false});
+
+function panel(){const p=$("#panel");const hide=!ui.v||ui.v=="capture";setSurface(p,hide);if(hide)return;let h="";
+ p.dataset.view=ui.v||"";
+ p.dataset.expanded=String(ui.v==="editor"&&Boolean(ui.expandedNote));
+ if(ui.v=="menu")h=`<button class="pill menu-item" data-a="capture">${ic("pack-note")}Add note</button><button class="pill menu-item" data-a="capture-checklist">${ic("pack-checklist")}Add checklist</button><button class="pill menu-item" data-a="${ui.menuFolder?"folder-reminder":"add-reminder"}" data-id="${ui.menuFolder??""}">${ic("pack-bell")}Add reminder</button>${ui.menuFolder?"":`<button class="pill menu-item" data-a="newfolder">${ic("folder")}Add folder</button><button class="pill menu-item" data-a="add-divider" ${dividerSlot()?"":"disabled"}><span aria-hidden="true" class="divider-glyph"></span>Add divider</button>`}`;
+ if(ui.v==="reminders"||ui.v==="reminder-edit")h=reminderPane();
+ if(ui.v==="folder"){
+  const folder=fold(ui.fid);
+  if(folder){
+   const notes=D.notes.filter(note=>note.folder===folder.id);
+   const selected=notes.find(note=>note.id===ui.previewId)??notes[0];
+   const checklist=selected?.items??[];
+   const isChecklist=selected?.kind==="checklist"||(checklist.length>0&&!(selected?.body??"").trim());
+   const done=checklistProgress(checklist).done;
+   h=`<h3 class="folder-heading">${folderToolsButton(folder)}${folderNameControl(folder)}<small>${notes.length} ${notes.length===1?"note":"notes"}</small><span class="folder-actions"><button class="pill" data-a="folder-capture" data-id="${folder.id}">${ic("plus")}Add item</button></span></h3>
+    ${selected?`<div class="folder-split">
+     <div class="folder-note-list" aria-label="Folder notes">${notes.map(note=>`<button class="row sm ${note.id===selected.id?"selected":""}" data-a="preview-note" data-id="${note.id}" draggable="true" data-order-key="note:${note.id}" aria-pressed="${note.id===selected.id}">${noteRowContents(note)}</button>`).join("")}</div>
+     <article class="folder-preview ${isChecklist?"":"plain-note-preview"}" data-a="${isChecklist?"note":"edit-folder-note"}" data-id="${selected.id}">
+      <header class="folder-preview-heading sm">${noteRing(selected)}<strong class="nm">${esc(selected.title)}</strong>${isChecklist?`<small class="preview-progress">${done} of ${checklist.length} done</small>`:""}</header>
+      ${isChecklist?checklist.length?`<div class="preview-checklist" role="group" aria-label="Checklist items">${checklist.map((item,i)=>`<button class="preview-task ${item.d?"is-done":""}" type="button" role="checkbox" aria-checked="${item.d}" data-a="preview-tick" data-id="${selected.id}" data-i="${i}"><span class="preview-checkmark" aria-hidden="true">${item.d?ic("check"):""}</span><span class="preview-task-title">${esc(item.t)}</span></button>`).join("")}</div>`:'<span class="folder-preview-text">No checklist items yet</span>':`<textarea class="note-preview-body note-preview-input" aria-label="Edit note text" placeholder="Start writing…" data-note-id="${selected.id}">
+${esc(selected.body??"")}</textarea>`}
+      <button class="preview-expand" type="button" data-a="expand-folder-note" data-id="${selected.id}" aria-label="Expand ${D.set.blur?"note":esc(selected.title)}" data-tooltip="Open expanded editor">${ic("expand")}</button>
+     </article>
+    </div>`:'<div class="hint">Add a note or drag one onto this folder.</div>'}`;
+  }
+ }
+ if(ui.v=="search"){const q=ui.q.toLowerCase(),r=[...D.folders.filter(f=>f.title.toLowerCase().includes(q)).map(f=>`<button class="row sm" data-a="folder" data-id="${f.id}">${ring(true,folderProgress(D.notes.filter(note=>note.folder===f.id)).percent,f.color,"",folderIcon(f))}<span class="nm">${esc(f.title)}</span><em>Folder</em></button>`),...D.notes.filter(n=>n.title.toLowerCase().includes(q)).map(row)];
+  h=`<h3>${ic("search")}<input id="q" aria-label="Search notes and folders" value="${esc(ui.q)}" placeholder="Search…"></h3>${r.join("")||'<div class="hint">No matches</div>'}`}
+ if(ui.v=="editor"){const n=noteById(ui.nid);if(n){const done=n.items.filter(x=>x.d).length;
+  const checklistFirst=n.kind==="checklist";
+  const back=activeEditorFolder()?`<button class="pill folder-back" data-a="back-to-folder" aria-label="Back to folder"><span aria-hidden="true">‹</span>${ic("pack-"+folderIcon(activeEditorFolder()))}<span class="nm">${esc(activeEditorFolder().title)}</span></button>`:"";
+  const title=`<header class="paper-heading note-title"><span class="note-glyph">${ic("pack-"+noteIcon(n))}</span><h3>${esc(n.title)}</h3><div class="note-title-actions"><button class="edit-icon" type="button" data-a="expand-note" aria-pressed="${Boolean(ui.expandedNote)}" aria-label="${ui.expandedNote?"Restore note size":"Expand note"}" data-tooltip="${ui.expandedNote?"Restore size":"Expand"}">${ic(ui.expandedNote?"shrink-editor":"expand-editor")}</button><button class="edit-icon" type="button" data-a="edit-note" aria-label="${checklistFirst?"Edit checklist":"Edit note"}" data-tooltip="${checklistFirst?"Edit checklist":"Edit note"}">${ic("pack-pencil")}</button></div></header>`;
+  const writing=`<article class="paper"><textarea id="note-body" aria-label="Note text" placeholder="Start writing…">
+${esc(n.body??"")}</textarea>
+  ${(n.images??[]).length?`<div class="note-images">${n.images.map(image=>`<figure><button class="image-thumbnail" type="button" data-a="preview-image" data-id="${esc(image.id)}" aria-label="Preview ${esc(image.name)}" data-tooltip="Double-click to preview"><img src="${esc(image.src)}" alt="" draggable="false"></button><button class="remove" data-a="remove-image" data-id="${esc(image.id)}" aria-label="Remove ${esc(image.name)}" data-tooltip="Remove image">×</button></figure>`).join("")}</div>`:""}
+  <div class="image-toolbar"><button class="pill" data-a="add-image">${ic("pack-image")}Add image</button><input id="note-images" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden><span id="image-status" role="status"></span></div>
+  </article>`;
+  const checklist=`<details class="note-disclosure" data-detail="checklist" ${checklistFirst||n.items.length?"open":""}><summary>${ic("check")}<span>Checklist</span>${n.items.length?`<small>${done} of ${n.items.length} done</small>`:""}</summary>
+  ${n.items.map((x,i)=>`<div class="ck ${x.d?'d':''}"><button class="check" data-a="tick" data-i="${i}" aria-label="${esc(x.t)}" role="checkbox" aria-checked="${x.d}">${x.d?ic("check"):""}</button><span>${esc(x.t)}</span><button class="remove" data-a="delitem" data-i="${i}" aria-label="Remove ${esc(x.t)}">×</button></div>`).join("")}
+  <input id="add" aria-label="New checklist item" placeholder="Add checklist item… (Enter)"></details>`;
+  const linkedReminder=reminderState?.items.find(r=>r.id===n.reminderId);
+  const pendingReminder=linkedReminder&&!linkedReminder.completedAt?linkedReminder:null;
+  const [reminderDay,reminderTime]=reminderDateFields(pendingReminder?.dueAt);
+  const reminder=`<details class="note-disclosure" data-detail="reminder" ${pendingReminder?"open":""}><summary>${ic("pack-bell")}<span>Reminder</span>${pendingReminder?`<small>${esc(reminderDate.format(pendingReminder.dueAt))}</small>`:linkedReminder?.completedAt?"<small>Done</small>":""}</summary>
+  <div class="note-reminder"><div class="reminder-fields"><label>Date<input id="note-reminder-date" type="date" value="${reminderDay}"></label><label>Time<input id="note-reminder-time" type="time" value="${reminderTime}"></label></div>
+  <fieldset class="reminder-alarms"><legend>Extra alarms</legend><div class="reminder-alarm-list">${(pendingReminder?.alarms??[]).map(alarmFields).join("")}</div><button type="button" class="pill" data-reminder-alarm="add">${ic("plus")}Add alarm</button></fieldset>
+  <div class="reminder-pane-actions">${pendingReminder?'<button class="pill danger" type="button" data-a="note-reminder-clear">Remove</button>':""}<button class="pill reminder-primary" type="button" data-a="note-reminder-set">${pendingReminder?"Update reminder":"Set reminder"}</button></div>
+  <p class="hint" role="status" id="note-reminder-status"></p></div></details>`;
+  const edit=`<section class="note-edit"><h3>${ic("pack-pencil")}${checklistFirst?"Edit checklist":"Edit note"}<button class="pill" data-a="finish-note-edit">Done</button></h3>
+  <label class="note-edit-field">Title<input aria-label="Note title" data-f="title" value="${esc(n.title)}"></label>
+  <label class="note-edit-field">Folder<select data-f="folder"><option value="">No folder</option>${D.folders.map(f=>`<option value="${f.id}" ${n.folder==f.id?'selected':''}>${esc(f.title)}</option>`).join("")}</select></label>
+  <label class="deadline-field">${ic("clock")}<span>Deadline</span><input type="datetime-local" data-f="due" value="${deadlineInputValue(n)}"></label>
+  ${iconPicker("note-icon",noteIcon(n))}
+  <div class="note-edit-color"><span>Color</span>${swatches("ncolor",n.color)}</div>
+  </section>`;
+  const view=checklistFirst?`${title}${checklist}<details class="note-disclosure" data-detail="writing"><summary>${ic("note")}<span>Notes and images</span></summary>${writing}</details>${reminder}`:`${title}${writing}${checklist}${reminder}`;
+  h=`<div class="note-content">${ui.editNote?edit:back+view}</div>
+  ${ui.editNote?`<footer class="note-edit-footer"><button class="pill danger" data-a="delnote">${checklistFirst?"Delete checklist":"Delete note"}</button></footer>`:""}
+  <button class="note-resize" aria-label="Resize note. Use arrow keys to adjust width and height." data-tooltip="Drag to resize note"><span aria-hidden="true"></span></button>`}}
+ if(ui.v==="settings"){
+  const s=D.set;
+  h=`<h3 class="settings-heading">${ic("settings")}Settings</h3>
+  <section class="settings-group" aria-labelledby="dock-settings"><h4 id="dock-settings">Dock</h4>
+   <div class="r">Dock edge${choices("edge","Dock edge",s.edge,[["left","Left"],["right","Right"],["top","Top"]])}</div>
+   <div class="r">Dock size${choices("size","Dock size",s.size,[["compact","Small"],["standard","Medium"],["large","Large"]])}</div>
+   <div class="r">Peek mode${toggle("peek","Peek mode",s.peek)}</div>
+   <div class="r">Always on top${toggle("alwaysOnTop","Always on top",s.alwaysOnTop!==false)}</div>
+  </section>
+  <section class="settings-group" aria-labelledby="glass-settings"><h4 id="glass-settings">Appearance</h4>
+   <div class="r"><label for="glass-opacity">Glass opacity</label><span class="opacity-control"><input id="glass-opacity" type="range" min="0" max="100" value="${s.opacity}"><output for="glass-opacity">${s.opacity}%</output></span></div>
+  </section>
+  <section class="settings-group" aria-labelledby="general-settings"><h4 id="general-settings">General</h4>
+   <div class="r">Blur titles${toggle("blur","Blur titles",s.blur)}</div>
+   <div class="r">Lite mode <small>no animation or glass blur</small>${toggle("lite","Lite mode",s.lite)}</div>
+   <div class="r">Start at login${toggle("login","Start at login",s.login)}</div>
+   <div class="r">${appIconVisibilityLabel}${toggle("hideAppIcon",appIconVisibilityLabel,s.hideAppIcon)}</div>
+  </section>${reminderPreferences()}${updateSection()}`;
+ }
+ if(h!==p._h){
+  const focused=p.contains(document.activeElement)?document.activeElement:null;
+  const sameNote=ui.v==="editor"&&p._noteId===ui.nid&&p._editingNote===ui.editNote;
+  const scrollTop=sameNote?p.querySelector(".note-content")?.scrollTop??0:0;
+  const iconScroll=sameNote?p.querySelector(".icon-picker-list")?.scrollTop??0:0;
+  const disclosures=sameNote?[...p.querySelectorAll("details")].map(detail=>[detail.dataset.detail,detail.open]):[];
+  const priorPreview=p.querySelector(".folder-preview");
+  const priorPreviewScroll=priorPreview?.querySelector(".preview-checklist")?.scrollTop??0;
+  p.innerHTML=h;
+  const preview=p.querySelector(".folder-preview");
+  if(priorPreview?.dataset.id===preview?.dataset.id){
+   const items=preview?.querySelector(".preview-checklist");
+   if(items)items.scrollTop=priorPreviewScroll;
+  }
+  p._noteId=ui.v==="editor"?ui.nid:null;
+  p._editingNote=ui.editNote;
+  const content=p.querySelector(".note-content");
+  if(content)content.scrollTop=scrollTop;
+  for(const [name,open] of disclosures){const detail=p.querySelector(`details[data-detail="${name}"]`);if(detail)detail.open=open}
+  const iconList=p.querySelector(".icon-picker-list");
+  if(iconList)iconList.scrollTop=iconScroll;
+  p._h=h;
+  if(focused?.matches("button[data-a]")){
+   const key=JSON.stringify(focused.dataset);
+   [...p.querySelectorAll("button[data-a]")].find(button=>JSON.stringify(button.dataset)===key)?.focus({preventScroll:true});
+  }
+ }}
+
+let pingAudio;
+function playPing(){
+ try{pingAudio??=Object.assign(new Audio("assets/ping.wav"),{volume:.85});pingAudio.currentTime=0;void pingAudio.play().catch(()=>{})}catch{}
+}
+async function setNoteReminder(note){
+ const status=$("#note-reminder-status");
+ const day=$("#note-reminder-date").value,time=$("#note-reminder-time").value;
+ const dueAt=new Date(day+"T"+time).getTime();
+ if(!day||!time||!Number.isFinite(dueAt)){status.textContent="Choose a date and time.";return}
+ try{
+  const existing=reminderState?.items.find(item=>item.id===note.reminderId&&!item.completedAt);
+  const saved=await api.reminderSave({id:existing?.id,title:note.title.slice(0,120),details:existing?.details??"",dueAt,alarms:readAlarms($(".note-reminder"))});
+  note.reminderId=saved.id;
+  touch(note);save();
+  await refreshReminderState();
+  if(noteById(note.id)&&ui.v==="editor"&&ui.nid===note.id)render();
+ }catch(error){
+  status.textContent=error.message.replace(/^.*?Error: /,"");
+ }
+}
+async function clearNoteReminder(note){
+ if(!note.reminderId)return;
+ try{
+  await api.reminderChange(note.reminderId,"delete");
+  delete note.reminderId;
+  touch(note);save();
+  await refreshReminderState();
+  if(noteById(note.id)&&ui.v==="editor"&&ui.nid===note.id)render();
+ }catch{
+  const status=$("#note-reminder-status");
+  if(status)status.textContent="Could not remove the reminder.";
+ }
+}
+function syncReminderTitle(note){
+ const linked=reminderState?.items.find(item=>item.id===note.reminderId&&!item.completedAt);
+ const title=note.title.slice(0,120);
+ if(!linked||linked.title===title)return;
+ api.reminderSave({id:linked.id,title,details:linked.details,dueAt:linked.dueAt}).then(refreshReminderState).catch(()=>{});
+}
+function finishNoteEdit(){
+ const title=$('[data-f="title"]');
+ const note=noteById(ui.nid);
+ const name=title?.value.trim()||"Untitled";
+ if(note.title!==name){note.title=name;touch(note);save()}
+ syncReminderTitle(note);
+ ui.editNote=false;
+ render();
+ $('[data-a="edit-note"]')?.focus({preventScroll:true});
+}
+
+function startFolderRename(button){
+ const folder=fold(ui.fid);
+ const input=document.createElement("input");
+ input.id="rename-folder";
+ input.dataset.folderId=folder.id;
+ input.className="ttl";
+ input.setAttribute("aria-label","Folder title");
+ input.value=folder.title;
+ input.addEventListener("blur",()=>finishFolderRename(input,false,false),{once:true});
+ button.replaceWith(input);
+ input.focus();
+ input.select();
+}
+
+function finishFolderRename(input,cancel,restoreFocus){
+ if(!input.isConnected||input.dataset.finished)return;
+ input.dataset.finished="true";
+ const folder=fold(input.dataset.folderId);
+ if(!folder)return;
+ if(!cancel&&input.value.trim()&&input.value.trim()!==folder.title){
+  folder.title=input.value.trim();
+  save();dock();
+ }
+ input.outerHTML=folderNameControl(folder);
+ if(restoreFocus)$('[data-a="rename-folder"]')?.focus({preventScroll:true});
+}
+
+function hideFolderTools(){
+ const popup=$("#folder-tools");
+ if(popup.matches(":popover-open"))popup.hidePopover();
+}
+
+function positionFolderTools(){
+ const popup=$("#folder-tools"),anchor=$('[data-a="folder-tools"]');
+ if(!anchor||!popup.matches(":popover-open"))return;
+ const anchorBox=anchor.getBoundingClientRect();
+ const top=Math.min(anchorBox.bottom+6,innerHeight-popup.offsetHeight-8);
+ popup.style.left=`${Math.max(8,Math.min(anchorBox.left,innerWidth-popup.offsetWidth-8))}px`;
+ popup.style.top=`${Math.max(8,top)}px`;
+}
+
+function prepareFolderTools(){
+ const folder=fold(ui.fid);
+ if(!folder)return;
+ const popup=$("#folder-tools");
+ const icon=folderIcon(folder);
+ const content=`<h3>Folder appearance<button class="remove" data-a="close-folder-tools" aria-label="Close folder appearance" autofocus>×</button></h3>
+ <div class="folder-tools-label">Icon <span>${ICON_NAMES.get(icon)}</span></div>
+ ${iconChoices("folder-icon",icon)}
+ <div class="folder-tools-label">Color</div>
+ ${swatches("fcolor",folder.color)}
+ <button class="pill danger" data-a="delfolder">Delete folder</button>`;
+ if(content===popup._html)return;
+ const active=popup.contains(document.activeElement)?document.activeElement:null;
+ const scrollTop=popup.querySelector(".icon-picker-list")?.scrollTop??0;
+ popup.innerHTML=content;
+ popup._html=content;
+ popup.querySelector(".icon-picker-list").scrollTop=scrollTop;
+ if(active?.matches("button[data-a]")){
+  const key=JSON.stringify(active.dataset);
+  [...popup.querySelectorAll("button[data-a]")].find(button=>JSON.stringify(button.dataset)===key)?.focus({preventScroll:true});
+ }
+}
+
+function renderFolderTools(){
+ if(!$("#folder-tools").matches(":popover-open"))return;
+ if(ui.v!=="folder"){hideFolderTools();return}
+ prepareFolderTools();
+ positionFolderTools();
+}
+$("#folder-tools").addEventListener("toggle",positionFolderTools);
+window.addEventListener("resize",()=>{dock();updateTopOffset();positionFolderTools();hideDockTooltip()});
+
+const STAGGER=".menu-item,.row,.settings-group,.folder-heading,.folder-preview,.paper,.note-disclosure,.note-title";
+function setPeek(on){
+ const col=$("#col");
+ if(col.classList.contains("peek")===on)return;
+ clearTimeout(col._reveal);
+ if(on){col.classList.remove("reveal");col.classList.add("peek");reportPeekZone();return}
+ col.querySelectorAll("#items > *,#dock .add,#col > .rnd").forEach((el,i)=>el.style.setProperty("--i",Math.min(i,12)));
+ col.classList.remove("peek");
+ reportPeekZone();armPeek();
+ col.classList.add("reveal");
+ col._reveal=setTimeout(()=>col.classList.remove("reveal"),1000);
+}
+function setSurface(el,hide){
+ clearTimeout(el._leave);
+ if(!hide){el.classList.remove("hid","leaving");return}
+ if(el.classList.contains("hid")||el.classList.contains("leaving"))return;
+ clearTimeout(el._enter);
+ el.classList.remove("enter");
+ el.classList.add("leaving");
+ el._leave=setTimeout(()=>{
+  el.classList.remove("leaving");
+  el.classList.add("hid");
+  if(el.id==="panel"){el.innerHTML="";el._h="";el._noteId=null;el._editingNote=undefined}
+ },200);
+}
+function playEnter(el){
+ clearTimeout(el._enter);
+ el.classList.remove("enter");
+ el.querySelectorAll(STAGGER).forEach((node,i)=>node.style.setProperty("--i",Math.min(i,9)));
+ void el.offsetWidth;
+ el.classList.add("enter");
+ el._enter=setTimeout(()=>el.classList.remove("enter"),750);
+}
+function openCapture(folder=null,kind="note"){
+ open("capture",{captureFolder:folder,captureKind:kind});
+}
+function cap(){const c=$("#cap");setSurface(c,ui.v!="capture");if(ui.v!="capture")return;
+ const checklist=ui.captureKind==="checklist";
+ c.innerHTML=`<h3 class="capture-heading">${ic("plus")}Quick capture</h3><form id="capture-form"><fieldset class="capture-types"><legend class="sr-only">What to create</legend><label><input type="radio" name="kind" value="note" ${checklist?"":"checked"}><span class="pill">${ic("note")}Note</span></label><label><input type="radio" name="kind" value="checklist" ${checklist?"checked":""}><span class="pill">${ic("check")}Checklist</span></label></fieldset><input id="ct" aria-label="Title" placeholder="${checklist?"Checklist title":"Note title"}"><textarea id="capture-text" rows="3" aria-label="${checklist?"Checklist items":"Note text"}" placeholder="${checklist?"One checklist item per line":"Write a note…"}"></textarea><select id="cf" aria-label="Folder"><option value="">No folder</option>${D.folders.map(f=>`<option value="${f.id}" ${f.id===ui.captureFolder?"selected":""}>${esc(f.title)}</option>`).join("")}</select><div class="capture-actions"><span class="hint"><kbd>Ctrl / ⌘ + Enter</kbd> to save</span><button class="pill" type="submit">Save</button></div></form>`;requestAnimationFrame(()=>$("#ct")?.focus())}
+let appVersion="",updateState={status:"idle"};
+function setUpdate(next){
+ updateState=next;
+ $('#col > [data-a="settings"]')?.classList.toggle("has-update",next.status==="available"||next.status==="ready");
+ if(ui.v==="settings")panel();
+}
+async function checkUpdates(silent=false){
+ if(!api.updateCheck||updateState.status==="checking"||updateState.status==="downloading")return;
+ setUpdate({status:"checking"});
+ try{
+  const result=await api.updateCheck();
+  setUpdate(silent&&result?.status==="error"?{status:"idle"}:result??{status:"idle"});
+ }catch{
+  setUpdate(silent?{status:"idle"}:{status:"error",message:"Could not check for updates."});
+ }
+}
+async function installUpdate(){
+ if(updateState.status!=="available")return;
+ setUpdate({...updateState,status:"downloading",percent:0,message:""});
+ try{setUpdate(await api.updateInstall()??{status:"idle"})}
+ catch{setUpdate({status:"error",message:"The update could not be installed."})}
+}
+async function restartForUpdate(){
+ if(updateState.status!=="ready")return;
+ const ready=updateState;
+ setUpdate({...ready,restarting:true,message:"Restarting…"});
+ try{
+  const result=await api.updateRestart();
+  if(result&&result.status!=="restarting")setUpdate({...ready,message:result.message||"Could not restart. Try again."});
+ }catch{setUpdate({...ready,message:"Could not restart. Try again."})}
+}
+function updateSection(){
+ const u=updateState,busy=u.status==="checking"||u.status==="downloading";
+ const text={
+  idle:"Check GitHub for a newer release.",
+  checking:"Checking for updates…",
+  current:"You’re on the latest version.",
+  available:u.message||`Version ${u.version} is available.`,
+  downloading:`Downloading version ${u.version}… ${u.percent??0}%`,
+  ready:u.message||`Version ${u.version||""} is ready. Restart to finish updating.`,
+  error:u.message||"Could not check for updates."
+ }[u.status]??"";
+ const action=u.status==="available"
+  ?(u.asset?`<button class="pill update-primary" data-a="update-install">Download &amp; install</button>`:`<button class="pill" data-a="update-open">View release</button>`)
+  :u.status==="ready"?`<button class="pill update-primary" data-a="update-restart">Restart</button>`
+  :u.status==="downloading"?"":`<button class="pill" data-a="update-check" ${busy?"disabled":""}>${u.status==="checking"?"Checking…":"Check now"}</button>`;
+ return `<section class="settings-group update-settings" aria-labelledby="update-settings"><h4 id="update-settings"><span>Updates</span><span class="app-version">Version ${esc(appVersion||"…")}</span></h4>
+  <div class="r">Check automatically${toggle("autoUpdate","Check for updates automatically",D.set.autoUpdate!==false)}</div>
+  <div class="r update-row"><span class="update-status" role="status" aria-live="polite">${esc(text)}</span>${action}</div>
+  ${u.status==="downloading"?`<div class="update-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${u.percent??0}"><i style="width:${u.percent??0}%"></i></div>`:""}
+ </section>`;
+}
+function startUpdates(){
+ api.onUpdateProgress?.(({percent})=>{
+  if(updateState.status!=="downloading")return;
+  updateState={...updateState,percent};
+  if(ui.v==="settings")panel();
+ });
+ void api.updateInfo?.().then(info=>{if(info){appVersion=info.version;if(ui.v==="settings")panel()}});
+ if(D.set.autoUpdate!==false)void checkUpdates(true);
+}
+let displayedEdge;
+let settingsIdleTimer;
+const SETTINGS_IDLE_MS=10000;
+
+function dismissSettings(){
+ if(ui.v==="settings")open(null);
+}
+function resetSettingsTimer(){
+ clearTimeout(settingsIdleTimer);
+ if(ui.v==="settings")settingsIdleTimer=setTimeout(dismissSettings,SETTINGS_IDLE_MS);
+}
+window.addEventListener("blur",dismissSettings);
+for(const eventName of ["pointermove","pointerdown","wheel","keydown","input"]){
+ document.addEventListener(eventName,event=>{
+  if(ui.v==="settings"&&event.target.closest("#panel, [data-a=settings]"))resetSettingsTimer();
+ },{passive:true});
+}
+function render(){
+ const {edge,size}=D.set;
+ Object.assign(document.body.dataset,{edge,size});
+ if(displayedEdge!==edge){displayedEdge=edge;api.edge?.(edge)}
+ document.body.classList.toggle("folder-note-open",Boolean(activeEditorFolder()));applyNoteSize();if(!D.set.peek)setPeek(false);document.body.classList.toggle("blur",D.set.blur);document.body.classList.toggle("lite",Boolean(D.set.lite));$('#col > [data-a="settings"]').classList.toggle("open",ui.v==="settings");$('#col > [data-a="reminder-list"]').classList.toggle("open",ui.v==="reminders"||ui.v==="reminder-edit");document.documentElement.style.setProperty("--glass-opacity",D.set.opacity/100);
+ dock();$('[data-a="menu"]').setAttribute("aria-expanded",String(ui.v==="menu"));$('[data-a="search"]').setAttribute("aria-expanded",String(ui.v==="search"));updateTopOffset();panel();
+ renderFolderTools();
+}
+function updateTopOffset(){
+ if(D.set.edge==="top"){
+  const rail=$("#col");
+  document.body.style.setProperty("--top-panel-offset",`${rail.offsetTop+rail.getBoundingClientRect().height+12}px`);
+ }
+}
+new ResizeObserver(updateTopOffset).observe($("#col"));
+let trail=[];
+function closeTop(){
+ if(!activeEditorFolder())return close();
+ trail.pop();
+ const previous=trail.at(-1),note=noteById(ui.nid);
+ if(previous&&noteById(previous))open("editor",{nid:previous});
+ else open("folder",{fid:note.folder,previewId:note.id});
+}
+function open(v,x={}){
+ const changed=ui.v!==v||Object.keys(x).some(key=>ui[key]!==x[key]);
+ if(changed){ui.editNote=false;ui.expandedNote=false;hideFolderTools();hideDockTooltip();closeImagePreview()}
+ Object.assign(ui,{v,menuFolder:null},x);
+ const trailFolder=v==="editor"?noteById(ui.nid)?.folder:null;
+ trail=trailFolder?trail.filter(i=>i!==ui.nid&&noteById(i)?.folder===trailFolder).concat(ui.nid):[];
+ resetSettingsTimer();
+ setPeek(false);if(!v)armPeek();
+ render();cap();
+ if(v==="menu"&&D.set.edge!=="top"){
+  const panel=$("#panel"),button=$('[data-a="menu"]');
+  const top=Math.max(8,Math.min(button.getBoundingClientRect().top,innerHeight-panel.offsetHeight-10));
+  panel.style.setProperty("--menu-top",`${top}px`);
+ }
+ if(v&&changed){
+  const surface=$(v==="capture"?"#cap":"#panel");
+  surface.scrollTop=0;
+  if(v==="editor")$(".dock-folder-notes [aria-current=true]")?.scrollIntoView({block:"nearest"});
+  setOrigin(surface);
+  playEnter(surface);
+ }
+}
+// Windows grow out of the tile or button that opened them.
+function setOrigin(surface){
+ const v=ui.v,at=selector=>$(selector);
+ const trigger=v==="menu"||v==="capture"?at('[data-a="menu"]')
+  :v==="search"?at('[data-a="search"]')
+  :v==="settings"?at('#col > [data-a="settings"]')
+  :v==="reminders"||v==="reminder-edit"?at('#col > [data-a="reminder-list"]')
+  :v==="folder"?at(`#items [data-a="folder"][data-id="${ui.fid}"]`)
+  :v==="editor"?at(`#items [data-a="note"][data-id="${ui.nid}"]`)??at(`#items [data-a="folder"][data-id="${noteById(ui.nid)?.folder}"]`)
+  :null;
+ if(!trigger)return;
+ const a=trigger.getBoundingClientRect(),r=surface.getBoundingClientRect();
+ const clamp=(n,max)=>Math.round(Math.max(0,Math.min(max,n)));
+ surface.style.transformOrigin=`${clamp(a.left+a.width/2-r.left,r.width)}px ${clamp(a.top+a.height/2-r.top,r.height)}px`;
+}
+function close(){open(null);api.hide()}
+const touch=n=>n.touched=Date.now();
+function addNote(t,folder,kind="note",text=""){
+ const items=kind==="checklist"?text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(t=>({t,d:false})):[];
+ const n={id:id(),title:t,kind,icon:defaultNoteIcon(kind),body:kind==="note"?text:"",color:defaultColor(kind),items,folder:folder||null,due:null,created:Date.now(),touched:Date.now()};D.notes.push(n);save();return n}
+document.addEventListener("submit",event=>{
+ if(event.target.id==="reminder-form"){event.preventDefault();void saveReminder(event.target);return}
+ if(event.target.id!=="capture-form")return;
+ event.preventDefault();
+ const text=$("#capture-text").value;
+ const title=$("#ct").value.trim()||text.trim().split(/\r?\n/,1)[0].trim().slice(0,72);
+ if(!title){$("#ct").focus();return}
+ const kind=event.target.elements.kind.value;
+ const note=addNote(title,$("#cf").value,kind,text);
+ open("editor",{nid:note.id});
+ $(kind==="checklist"?"#add":"#note-body").focus();
+});
+document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a,d=t.dataset,n=noteById(ui.nid);
+ const fromDock=Boolean(t.closest("#items"));
+ if(a=="note"){if(fromDock&&ui.v==="editor"&&ui.nid===d.id)closeTop();else open("editor",{nid:d.id})}
+ else if(a=="folder"){if(fromDock&&(ui.v==="folder"&&ui.fid===d.id||activeEditorFolder()?.id===d.id))close();else open("folder",{fid:d.id,previewId:D.notes.find(x=>x.folder===d.id)?.id??null})}
+ else if(a=="menu")open(ui.v=="menu"?null:"menu");else if(a=="settings")open(ui.v==="settings"?null:"settings");
+ else if(a==="capture")openCapture(ui.menuFolder??null);
+ else if(a==="capture-checklist")openCapture(ui.menuFolder??null,"checklist");
+ else if(a==="add-reminder"||a==="edit-reminder"){
+  open("reminder-edit",{reminderId:a==="edit-reminder"?d.id:null});
+  $("#reminder-form input[name=title]")?.focus();
+ }
+ else if(a==="reminder-list")open(ui.v==="reminders"?null:"reminders");
+ else if(a==="complete-reminder"||a==="remove-reminder"){
+  const deleting=a==="remove-reminder";
+  void api.reminderChange(d.id,deleting?"delete":"complete").then(async()=>{
+   await refreshReminderState();
+   if(deleting&&ui.v==="reminder-edit"&&ui.reminderId===d.id)open("reminders");
+  });
+ }
+ else if(a==="rcolor"){
+  $("#reminder-form [name=color]").value=d.c;
+  for(const dot of t.parentElement.children){dot.classList.toggle("on",dot===t);dot.setAttribute("aria-pressed",String(dot===t))}
+ }
+ else if(a==="test-reminder-sound")playPing();
+ else if(a==="test-reminder-notification")void api.reminderTestNotification?.();
+ else if(a==="note-reminder-set")void setNoteReminder(n);
+ else if(a==="note-reminder-clear")void clearNoteReminder(n);
+ else if(a==="add-divider"){addDivider();open(null)}
+ else if(a==="search"){if(ui.v==="search")open(null);else{open("search",{q:""});$("#q")?.focus()}}
+ else if(a==="update-check")void checkUpdates();
+ else if(a==="update-install")void installUpdate();
+ else if(a==="update-restart")void restartForUpdate();
+ else if(a==="update-open")void api.updateOpen?.();
+ else if(a==="folder-capture")open("menu",{menuFolder:d.id});
+ else if(a==="folder-reminder"){
+  const now=Date.now(),note={id:id(),title:"New reminder",kind:"note",icon:defaultNoteIcon("note"),body:"",color:defaultColor("note"),items:[],folder:d.id,due:null,created:now,touched:now};
+  D.notes.push(note);save();open("editor",{nid:note.id});
+  const details=$('details[data-detail="reminder"]');if(details){details.open=true;details.scrollIntoView({block:"nearest"});$("#note-reminder-date")?.focus()}
+ }
+ else if(a==="preview-note"){ui.previewId=d.id;render()}
+ else if(a==="edit-folder-note")$(".note-preview-input")?.focus();
+ else if(a==="expand-folder-note")open("editor",{nid:d.id,expandedNote:true});
+ else if(a==="back-to-folder")open("folder",{fid:n.folder,previewId:n.id});
+ else if(a=="newfolder"){const f={id:id(),title:"New folder",icon:"folder",color:C[D.folders.length%C.length]};D.folders.push(f);save();open("folder",{fid:f.id})}
+ else if(a==="preview-tick"||a==="tick"){
+  const note=a==="preview-tick"?noteById(d.id):n;
+  const item=note?.items[d.i];
+  if(item){item.d=!item.d;touch(note);save();render()}
+ }
+ else if(a=="delitem"){n.items.splice(d.i,1);save();render();panel()}
+ else if(a==="expand-note"){ui.expandedNote=!ui.expandedNote;render()}
+ else if(a==="edit-note"){ui.editNote=true;render();$('[data-f="title"]').focus()}
+ else if(a==="finish-note-edit")finishNoteEdit();
+ else if(a==="rename-folder")startFolderRename(t);
+ else if(a==="folder-tools")prepareFolderTools();
+ else if(a==="close-folder-tools"){hideFolderTools();$('[data-a="folder-tools"]')?.focus()}
+ else if((a==="note-icon"||a==="folder-icon")&&ICON_NAMES.has(d.icon)){
+  const item=a==="note-icon"?n:fold(ui.fid);
+  item.icon=d.icon;
+  save();render();
+ }
+ else if(a=="ncolor"){n.color=d.c;save();render();panel()}else if(a=="fcolor"){fold(ui.fid).color=d.c;save();render();panel()}
+ else if(a==="add-image")$("#note-images").click();
+ else if(a==="preview-image"&&e.detail===0)showImagePreview(d.id);
+ else if(a==="close-image-preview")closeImagePreview();
+ else if(a==="image-scale")setImageScale(d.scale);
+ else if(a==="copy-preview-image")void copyPreviewImage(t);
+ else if(a==="remove-image"){n.images=n.images.filter(image=>image.id!==d.id);touch(n);save();render()}
+ else if(a==="delnote"){
+  if(!n)return;
+  const folder=fold(n.folder);
+  const visible=dockItems().filter(entry=>entry.kind==="note").map(entry=>entry.item);
+  const index=visible.indexOf(n),next=visible[index+1]??visible[index-1];
+  if(n.reminderId)void api.reminderChange(n.reminderId,"delete").then(refreshReminderState);
+  D.notes=D.notes.filter(note=>note!==n);
+  if(D.dockOrder)D.dockOrder=D.dockOrder.filter(key=>key!==dockKey("note",n));
+  save();
+  if(folder)open("folder",{fid:folder.id,previewId:null});
+  else if(next)open("editor",{nid:next.id});
+  else open("menu");
+ }
+ else if(a=="delfolder"){D.notes.forEach(x=>{if(x.folder==ui.fid)x.folder=null});D.folders=D.folders.filter(f=>f.id!=ui.fid);save();close()}
+ else if(a==="preference"){D.set[d.k]=d.value;save();render()}
+ else if(a=="tg"){D.set[d.k]=!D.set[d.k];if(d.k=="login")api.login(D.set.login);if(d.k=="peek")armPeek();save();render();panel()}
+});
+document.addEventListener("change",e=>{
+ const setting=e.target.dataset.reminderSetting;
+ if(setting){void api.reminderPreference(setting,e.target.type==="checkbox"?e.target.checked:e.target.value);return}
+ if(e.target.name==="kind"&&e.target.form?.id==="capture-form"){
+  const checklist=e.target.value==="checklist";
+  $("#ct").placeholder=checklist?"Checklist title":"Note title";
+  $("#capture-text").placeholder=checklist?"One checklist item per line":"Write a note…";
+  $("#capture-text").setAttribute("aria-label",checklist?"Checklist items":"Note text");
+  return;
+ }
+ if(e.target.id==="note-images"){addImages(e.target.files);e.target.value="";return}
+ const f=e.target.dataset.f;if(!f)return;const n=noteById(ui.nid),v=e.target.value;
+ if(f=="title"){n.title=e.target.value=v.trim()||"Untitled";touch(n);save();dock();syncReminderTitle(n);return}else if(f=="folder"){n.folder=v||null}
+ else if(f=="due"){n.due=v?new Date(v).getTime():null}if(n)touch(n);save();render();panel()});
+document.addEventListener("input",e=>{
+ if(e.target.matches(".note-preview-input")){
+  const note=noteById(e.target.dataset.noteId);
+  if(note){note.body=e.target.value;touch(note);save();dock()}
+  return;
+ }
+ if(e.target.dataset.f==="title"){
+  const note=noteById(ui.nid), title=e.target.value.trim();
+  if(title&&note.title!==title){note.title=title;touch(note);save();dock()}
+ }
+ if(e.target.id==="note-body"){
+  const n=noteById(ui.nid);
+  n.body=e.target.value;
+  touch(n);
+  save();
+  dock();
+ }
+ if(e.target.id==="glass-opacity"){
+  D.set.opacity=Number(e.target.value);
+  document.documentElement.style.setProperty("--glass-opacity",D.set.opacity/100);
+  e.target.nextElementSibling.value=`${D.set.opacity}%`;
+  save();
+ }
+ if(e.target.id=="q"){ui.q=e.target.value;const p=$("#panel");const i=e.target;panel();const q=$("#q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}});
+document.addEventListener("keydown",e=>{
+ if(e.target.id==="rename-folder"&&(e.key==="Enter"||e.key==="Escape")){
+  e.preventDefault();finishFolderRename(e.target,e.key==="Escape",true);return;
+ }
+ if(e.target.matches(".note-resize")&&resizeFromKey(e))return;
+ if(e.key==="Escape"){
+  if($("#image-preview").open){e.preventDefault();closeImagePreview();return}
+  if($("#folder-tools").matches(":popover-open")){e.preventDefault();hideFolderTools();$("[data-a=folder-tools]")?.focus();return}
+  if(ui.editNote){finishNoteEdit();return}
+  return closeTop();
+ }
+ if(e.key==="Enter"&&!e.isComposing&&(e.target.id==="ct"||e.target.id==="capture-text"&&(e.ctrlKey||e.metaKey))){e.preventDefault();e.target.form.requestSubmit();return}
+ if(e.key=="Enter"){if(e.target.id=="add"&&e.target.value.trim()){const n=noteById(ui.nid);n.items.push({t:e.target.value.trim(),d:false});touch(n);save();render();panel();$("#add").focus()}}
+ const typing=/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+ if(!typing&&!(e.key===" "&&e.target.closest("button, .note-preview-body"))&&e.key.length==1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&ui.v!="capture"&&!ui.editNote&&!$("#image-preview").open&&!$("#folder-tools").matches(":popover-open")){ui.q=e.key;open("search");const q=$("#q");q.focus();q.setSelectionRange(1,1);e.preventDefault()}});
+const IMAGE_TYPES=new Set(["image/png","image/jpeg","image/webp","image/gif","image/avif"]);
+const IMAGE_LIMIT=5*1024*1024;
+const IMAGES_PER_NOTE=4;
+
+
+async function pasteNativeImage(note){
+ try{
+  const data=await api.readClipboardImage();
+  if(!data)return false;
+  const bytes=Uint8Array.from(atob(data),character=>character.charCodeAt(0));
+  await addImages([new File([bytes],"Pasted image.png",{type:"image/png"})],note);
+  return true;
+ }catch{
+  if(ui.nid===note?.id&&$("#image-status"))$("#image-status").textContent="Could not paste the image.";
+ }
+}
+
+function showImagePreview(id){
+ const attachment=noteById(ui.nid)?.images?.find(image=>image.id===id);
+ if(!attachment)return;
+ const dialog=$("#image-preview");
+ const image=dialog.querySelector("img");
+ image.src=attachment.src;
+ image.alt=attachment.name;
+ $("#image-preview-title").textContent=attachment.name;
+ $("#image-preview-status").textContent="";
+ $("#image-preview-dimensions").textContent="";
+ if(!dialog.open)dialog.showModal();
+ setImageScale("fit");
+}
+
+function setImageScale(scale){
+ const dialog=$("#image-preview");
+ dialog.dataset.scale=scale;
+ for(const button of dialog.querySelectorAll("[data-scale]"))button.setAttribute("aria-pressed",String(button.dataset.scale===scale));
+ dialog.querySelector(".image-preview-stage").scrollTo(0,0);
+}
+$("#image-preview img").addEventListener("load",event=>{
+ const {naturalWidth,naturalHeight}=event.target;
+ $("#image-preview-dimensions").textContent=`${naturalWidth} × ${naturalHeight} px`;
+});
+
+function closeImagePreview(){
+ const dialog=$("#image-preview");
+ if(dialog.open)dialog.close();
+}
+
+async function copyPreviewImage(button){
+ const dialog=$("#image-preview");
+ const image=dialog.querySelector("img");
+ const status=$("#image-preview-status");
+ button.disabled=true;
+ try{
+  await image.decode();
+  const canvas=document.createElement("canvas");
+  canvas.width=image.naturalWidth;
+  canvas.height=image.naturalHeight;
+  canvas.getContext("2d").drawImage(image,0,0);
+  const copied=await api.copyClipboardImage(canvas.toDataURL("image/png"));
+  status.textContent=copied?"Image copied.":"Could not copy the image.";
+ }catch{
+  status.textContent="Could not copy the image.";
+ }finally{
+  button.disabled=false;
+ }
+}
+
+document.addEventListener("dblclick",event=>{
+ const tile=event.target.closest(".image-thumbnail");
+ if(tile)showImagePreview(tile.dataset.id);
+});
+$("#image-preview").addEventListener("close",event=>{
+ const dialog=event.target;
+ setTimeout(()=>{if(!dialog.open)dialog.querySelector("img").removeAttribute("src")},320);
+});
+
+async function addImages(files,note=ui.v==="editor"?noteById(ui.nid):null,unavailable=0){
+ if(!note)return;
+ const added=[];
+ let skipped=0;
+ for(const file of files){
+  if(!IMAGE_TYPES.has(file.type)||file.size>IMAGE_LIMIT||added.length>=IMAGES_PER_NOTE){
+   skipped++;
+   continue;
+  }
+  try{
+   const src=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.addEventListener("load",()=>resolve(reader.result),{once:true});
+    reader.addEventListener("error",()=>reject(reader.error),{once:true});
+    reader.readAsDataURL(file);
+   });
+   const image=new Image();
+   image.src=src;
+   await image.decode();
+   if(!added.some(item=>item.src===src))added.push({id:id(),name:file.name||"Pasted image",src});
+  }catch{
+   skipped++;
+  }
+ }
+ if(noteById(note.id)!==note)return;
+ const images=note.images??[];
+ const accepted=added.slice(0,Math.max(0,IMAGES_PER_NOTE-images.length));
+ skipped+=added.length-accepted.length;
+ if(accepted.length){
+  note.images=[...images,...accepted];
+  touch(note);
+  save();
+ }
+ if(ui.v==="editor"&&ui.nid===note.id&&!ui.editNote){
+  const focused=document.activeElement;
+  const selection=focused?.id==="note-body"?[focused.selectionStart,focused.selectionEnd]:null;
+  if(accepted.length){
+   render();
+   const writing=$('[data-detail="writing"]');
+   if(writing)writing.open=true;
+   if(selection){const body=$("#note-body");body.focus({preventScroll:true});body.setSelectionRange(...selection)}
+  }
+  const status=$("#image-status");
+  if(unavailable)status.textContent=accepted.length?"Some copied images couldn’t be imported.":"Couldn’t import the copied image. Try copying it separately.";
+  else if(skipped)status.textContent="Use up to four PNG, JPEG, WebP, GIF, or AVIF images per note, 5 MB each.";
+  else if(accepted.length)status.textContent=accepted.length===1?"Image added":`${accepted.length} images added`;
+ }
+}
+
+
+function clipboardMarkup(html){
+ const template=document.createElement("template");
+ template.innerHTML=html;
+ const fragment=template.content;
+ const images=[...fragment.querySelectorAll("img[src]")].map(image=>image.getAttribute("src").trim()).filter(Boolean);
+ fragment.querySelectorAll("script,style").forEach(element=>element.remove());
+ fragment.querySelectorAll("br").forEach(element=>element.replaceWith("\n"));
+ fragment.querySelectorAll("p,div,li").forEach(element=>element.append("\n"));
+ return {images:[...new Set(images)],text:fragment.textContent.trim()};
+}
+
+function insertPastedText(target,text){
+ if(!text)return;
+ const field=target.matches("#note-body,#add")?target:$("#note-body");
+ if(!field)return;
+ field.closest("details")?.setAttribute("open","");
+ field.focus();
+ field.setRangeText(text,field.selectionStart,field.selectionEnd,"end");
+ field.dispatchEvent(new Event("input",{bubbles:true}));
+}
+
+async function loadClipboardImage(source,index){
+ const embedded=source.match(/^data:(image\/[\w+-]+);base64,([\w+/=\s]+)$/i);
+ if(embedded){
+  const mime=embedded[1].toLowerCase(), encoded=embedded[2].replace(/\s/g,"");
+  if(!IMAGE_TYPES.has(mime)||encoded.length>Math.ceil(IMAGE_LIMIT/3)*4)throw Error("Unsupported image");
+  const bytes=Uint8Array.from(atob(encoded),character=>character.charCodeAt(0));
+  return new File([bytes],`Pasted image ${index+1}`,{type:mime});
+ }
+ const url=new URL(source);
+ if(url.protocol!=="https:"||url.username||url.password)throw Error("Unsupported image URL");
+ const response=await fetch(url.href,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:AbortSignal.timeout(5000)});
+ const mime=response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+ if(!response.ok||!IMAGE_TYPES.has(mime)||!response.body)throw Error("Image unavailable");
+ const reader=response.body.getReader(),chunks=[];
+ let size=0;
+ while(true){
+  const {done,value}=await reader.read();
+  if(done)break;
+  size+=value.byteLength;
+  if(size>IMAGE_LIMIT){void reader.cancel();throw Error("Image is too large")}
+  chunks.push(value);
+ }
+ return new File(chunks,`Pasted image ${index+1}`,{type:mime});
+}
+
+async function pasteRichImages(note,files,sources){
+ if(files.length>=sources.length){await addImages(files,note);return}
+ const pending=sources.slice(0,IMAGES_PER_NOTE).map(loadClipboardImage);
+ const results=await Promise.allSettled(pending);
+ const loaded=results.filter(result=>result.status==="fulfilled").map(result=>result.value);
+ if(!loaded.length&&!files.length&&api.readClipboardImage&&await pasteNativeImage(note))return;
+ await addImages(files.concat(loaded),note,results.length-loaded.length);
+}
+
+document.addEventListener("paste",event=>{
+ if(ui.v!=="editor"||ui.editNote||$("#image-preview").open||!event.clipboardData)return;
+ const note=noteById(ui.nid),clipboard=event.clipboardData;
+ const files=[...clipboard.files].filter(file=>file.type.startsWith("image/"));
+ const markup=clipboardMarkup(clipboard.getData("text/html"));
+ const text=clipboard.getData("text/plain");
+ if(files.length||markup.images.length){
+  event.preventDefault();
+  insertPastedText(event.target,text||markup.text);
+  void pasteRichImages(note,files,markup.images);
+ }else if(api.readClipboardImage){
+  void pasteNativeImage(note);
+ }
+});
+document.addEventListener("dragover",event=>{
+ if(ui.v==="editor"&&event.target.closest(".note-content")&&event.dataTransfer.types.includes("Files")){
+  event.preventDefault();
+  event.dataTransfer.dropEffect="copy";
+ }
+});
+document.addEventListener("drop",event=>{
+ if(ui.v==="editor"&&event.target.closest(".note-content")&&event.dataTransfer.files.length){
+  event.preventDefault();
+  void addImages(event.dataTransfer.files);
+ }
+});
+
+let resizing=null;
+function applyNoteSize(){
+ const style=$("#panel").style;
+ const size=ui.v==="editor"?noteById(ui.nid)?.size:null;
+ if(size){
+  style.setProperty("--note-width",`${size.width}px`);
+  style.setProperty("--note-height",`${size.height}px`);
+ }else{
+  style.removeProperty("--note-width");
+  style.removeProperty("--note-height");
+ }
+}
+function setNoteSize(note,width,height){
+ const panel=$("#panel");
+ const position=getComputedStyle(panel);
+ const inset=D.set.edge==="top"?12:parseFloat(D.set.edge==="left"?position.left:position.right);
+ note.size={
+  width:Math.round(Math.min(innerWidth-inset-12,Math.max(270,width))),
+  height:Math.round(Math.min(innerHeight-parseFloat(position.top)-16,Math.max(230,height)))
+ };
+ applyNoteSize();
+}
+function resizeFromKey(event){
+ const horizontal=D.set.edge==="left"?-16:16;
+ const offset={ArrowLeft:[horizontal,0],ArrowRight:[-horizontal,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[event.key];
+ if(!offset)return false;
+ event.preventDefault();
+ const panel=$("#panel");
+ setNoteSize(noteById(ui.nid),panel.offsetWidth+offset[0],panel.offsetHeight+offset[1]);
+ save();
+ return true;
+}
+document.addEventListener("pointerdown",event=>{
+ const handle=event.target.closest(".note-resize");
+ if(!handle||event.button!==0)return;
+ const panel=$("#panel");
+ resizing={note:noteById(ui.nid),width:panel.offsetWidth,height:panel.offsetHeight,x:event.clientX,y:event.clientY};
+ handle.setPointerCapture(event.pointerId);
+});
+document.addEventListener("pointermove",event=>{
+ if(!resizing)return;
+ const {note,width,height,x,y}=resizing;
+ const horizontal=D.set.edge==="left"?event.clientX-x:x-event.clientX;
+ setNoteSize(note,width+horizontal*(D.set.edge==="top"?2:1),height+event.clientY-y);
+});
+document.addEventListener("lostpointercapture",event=>{
+ if(!resizing||!event.target.matches(".note-resize"))return;
+ resizing=null;
+ save();
+ updatePointer(!$("#panel").matches(":hover"));
+});
+
+let draggedDockKey=null;
+let markedDockTarget=null;
+const DRAG_TYPE="application/x-edge-dock";
+const DRAG_AREAS="#items,.folder-note-list";
+function clearDockDropMark(){
+ if(!markedDockTarget)return;
+ markedDockTarget.classList.remove("over");
+ delete markedDockTarget.dataset.dropPosition;
+ markedDockTarget=null;
+}
+function endDrag(){
+ draggedDockKey=null;pendingDrop=null;clearDockDropMark();
+ document.body.classList.remove("dragging-note","dragging-item");
+ document.querySelectorAll(".dragging").forEach(el=>el.classList.remove("dragging"));
+}
+function dockDropIntent(event){
+ if(!draggedDockKey)return null;
+ const isNote=draggedDockKey.startsWith("note:");
+ const tile=event.target.closest("[data-order-key]");
+ if(!tile){
+  const dockArea=event.target.closest("#dock");
+  return isNote&&dockArea&&noteById(draggedDockKey.slice(5))?.folder?{tile:dockArea,placement:"end"}:null;
+ }
+ const key=tile.dataset.orderKey;
+ if(key===draggedDockKey||!tile.closest(DRAG_AREAS))return null;
+ if(!isNote&&key.startsWith("note:")&&noteById(key.slice(5))?.folder)return null;
+ if(draggedDockKey.startsWith("divider:")){
+  if(!tile.closest("#items")||tile.closest(".dock-folder-notes"))return null;
+  const area=tile.getBoundingClientRect();
+  const after=D.set.edge==="top"?event.clientX>area.left+area.width/2:event.clientY>area.top+area.height/2;
+  const keys=dockItems().map(entry=>entry.key).filter(k=>k!==draggedDockKey);
+  return fitsDivider(keys,keys.indexOf(key)+(after?1:0))?{tile,placement:after?"after":"before"}:null;
+ }
+ const box=tile.getBoundingClientRect();
+ const across=D.set.edge==="top"&&tile.closest("#items");
+ const position=across?(event.clientX-box.left)/box.width:(event.clientY-box.top)/box.height;
+ const intoFolder=isNote&&key.startsWith("folder:")&&position>=.25&&position<=.75;
+ return {tile,placement:intoFolder?"inside":position<.5?"before":"after"};
+}
+// each gap has one marker: "after A" is always drawn and applied as "before B"
+function singleSlot(intent){
+ if(!intent||intent.placement==="inside"||intent.placement==="end")return intent;
+ const {tile,placement}=intent;
+ const unit=tile.matches('[data-a="folder"]')?tile.closest(".dock-folder-entry")??tile:tile;
+ const keyed=el=>el?.classList.contains("dock-folder-entry")?el.querySelector(":scope > [data-order-key]"):el?.matches("[data-order-key]")?el:null;
+ if(placement==="before")return keyed(unit.previousElementSibling)?.dataset.orderKey===draggedDockKey?null:intent;
+ const next=keyed(unit.nextElementSibling);
+ if(!next)return intent;
+ return next.dataset.orderKey===draggedDockKey?null:{tile:next,placement:"before"};
+}
+let pendingDrop=null;
+function moveItem(source,targetKey,placement){
+ const note=source.startsWith("note:")?noteById(source.slice(5)):null;
+ const target=targetKey?.startsWith("note:")?noteById(targetKey.slice(5)):null;
+ const unorder=()=>{if(D.dockOrder)D.dockOrder=D.dockOrder.filter(key=>key!==source)};
+ if(placement==="inside"||target?.folder){
+  note.folder=target?target.folder:targetKey.slice(7);
+  D.notes=D.notes.filter(item=>item!==note);
+  const at=target?D.notes.indexOf(target)+(placement==="after"?1:0):D.notes.length;
+  D.notes.splice(at,0,note);
+  unorder();
+ }else{
+  if(note)note.folder=null;
+  const order=dockItems().map(entry=>entry.key).filter(key=>key!==source);
+  const index=placement==="end"?order.length:order.indexOf(targetKey)+(placement==="after"?1:0);
+  order.splice(index,0,source);
+  D.dockOrder=order;
+ }
+ if(note)touch(note);
+ save();
+}
+// FLIP: remember positions, redraw, then glide everything to its new place
+const flipId=el=>(el.closest("#items")?"dock|":"list|")+el.dataset.orderKey;
+const flipTiles=()=>[...document.querySelectorAll("#items [data-order-key],.folder-note-list [data-order-key]")].filter(el=>!el.closest(".dock-folder-notes-leaving"));
+function flip(before,movedKey){
+ if(motionOff())return;
+ for(const el of flipTiles()){
+  const old=before.get(flipId(el)),box=el.getBoundingClientRect();
+  if(el.dataset.orderKey===movedKey){
+   el.animate([{scale:"1.3",opacity:.6},{scale:".94",opacity:1,offset:.55},{scale:"1"}],{duration:560,easing:"ease-out"});
+  }else if(old&&(old.left!==box.left||old.top!==box.top)){
+   el.animate([{translate:`${old.left-box.left}px ${old.top-box.top}px`},{translate:"0px 0px"}],{duration:440,easing:"cubic-bezier(.34,1.5,.5,1)"});
+  }
+ }
+}
+document.addEventListener("dragstart",event=>{
+ const tile=event.target.closest?.("[data-order-key]");
+ if(!tile)return;
+ draggedDockKey=tile.dataset.orderKey;
+ hideDockTooltip();
+ event.dataTransfer.effectAllowed="move";
+ event.dataTransfer.setData(DRAG_TYPE,draggedDockKey);
+ // wait a frame so the drag image is captured before the source fades
+ requestAnimationFrame(()=>{
+  if(!draggedDockKey)return;
+  tile.classList.add("dragging");
+  document.body.classList.add("dragging-item");
+  document.body.classList.toggle("dragging-note",draggedDockKey.startsWith("note:"));
+ });
+});
+document.addEventListener("dragend",endDrag);
+// a pointer moving with no button held means the drag is over, even if dragend never arrived
+document.addEventListener("pointermove",event=>{if(draggedDockKey&&!event.buttons)endDrag()});
+document.addEventListener("dragleave",event=>{
+ if(!event.relatedTarget?.closest?.("#dock,.folder-note-list")){pendingDrop=null;clearDockDropMark()}
+});
+document.addEventListener("dragover",event=>{
+ // over the space between tiles, hold the current marker so it does not flicker
+ if(pendingDrop&&pendingDrop.placement!=="end"&&event.target.matches("#items,.dock-folder-entry,.dock-folder-notes,.folder-note-list")){event.preventDefault();return}
+ const intent=singleSlot(dockDropIntent(event));
+ pendingDrop=intent;
+ clearDockDropMark();
+ if(!intent)return;
+ event.preventDefault();
+ event.dataTransfer.dropEffect="move";
+ markedDockTarget=intent.tile;
+ if(intent.placement==="inside")markedDockTarget.classList.add("over");
+ else if(intent.placement!=="end")markedDockTarget.dataset.dropPosition=intent.placement;
+});
+document.addEventListener("drop",event=>{
+ const intent=pendingDrop,source=draggedDockKey;
+ if(!source)return;
+ event.preventDefault();
+ endDrag();
+ if(!intent)return;
+ const before=new Map(flipTiles().map(el=>[flipId(el),el.getBoundingClientRect()]));
+ moveItem(source,intent.tile.dataset.orderKey,intent.placement);
+ if(intent.placement==="inside"){
+  const note=noteById(source.slice(5));
+  open("folder",{fid:note.folder,previewId:note.id});
+ }else render();
+ flip(before,intent.placement==="inside"?"folder:"+noteById(source.slice(5)).folder:source);
+});
+dockItemsElement.addEventListener("contextmenu",event=>{
+ const divider=event.target.closest(".divider");
+ if(divider){event.preventDefault();removeDivider(divider.dataset.orderKey)}
+});
+dockItemsElement.addEventListener("keydown",event=>{
+ const divider=event.target.closest(".divider");
+ if(divider&&(event.key==="Delete"||event.key==="Backspace")){event.preventDefault();removeDivider(divider.dataset.orderKey)}
+});
+// click-through for transparent areas + peek mode
+let ignoring=true;
+function updatePointer(ignore){
+ if(ignoring===ignore)return;
+ ignoring=ignore;
+ api.ignore(ignore);
+}
+function trackPointer(e){
+ const solid=e.target.closest("#dock, #col > button, #peek, #panel, #cap, #folder-tools, #image-preview");
+ updatePointer(!solid);
+ if(solid)setPeek(false);
+}
+document.addEventListener("mousemove",trackPointer);
+document.addEventListener("pointerover",trackPointer);
+document.addEventListener("mouseleave",()=>{if(!resizing)updatePointer(true)});
+let peekTimer=0;
+function armPeek(){
+ clearTimeout(peekTimer);peekTimer=0;
+ if(!D.set.peek)return;
+ peekTimer=setTimeout(()=>{
+  peekTimer=0;
+  if(ui.v||draggedDockKey||$("#col:hover")||$("#col:focus-within"))return armPeek();
+  setPeek(true);
+ },1500);
+}
+// Peek mode: tell the main process where the handle is, so hovering it wakes the dock even
+// when another app has focus (the OS stops forwarding mouse moves to an unfocused window).
+let zoneTimer=0;
+function reportPeekZone(){
+ clearTimeout(zoneTimer);
+ if(!$("#col").classList.contains("peek")){api.peekZone?.(null);return}
+ zoneTimer=setTimeout(()=>{
+  const r=$("#peek").getBoundingClientRect();
+  if($("#col").classList.contains("peek"))api.peekZone?.({x:r.left,y:r.top,width:r.width,height:r.height});
+ },700);
+}
+api.onPeekWake?.(()=>{ignoring=false;setPeek(false);armPeek()});
+// Losing focus tucks everything away: closes open windows and hides the dock when peek mode is on.
+window.addEventListener("blur",()=>{
+ if(draggedDockKey||resizing)return;
+ flushSave();
+ if(ui.v)open(null);
+ hideFolderTools();
+ if(D.set.peek)setPeek(true);
+});
+armPeek();
+api.onCapture(()=>openCapture());
+api.onOpenReminders?.(()=>open("reminders"));
+api.onRemindersChanged?.(()=>{void refreshReminderState()});
+void refreshReminderState();
+function seedSamples(){
+ const now=Date.now(),day=86400000,at=(days,h,m=0)=>{const d=new Date(now+days*day);d.setHours(h,m,0,0);return d.getTime()};
+ const mk=(title,kind,extra)=>({id:id(),title,kind,icon:defaultNoteIcon(kind),body:"",color:defaultColor(kind),items:[],folder:null,due:null,created:now,touched:now,...extra});
+ const tasks=list=>list.map((t,i)=>({t,d:i===0}));
+ const f1={id:id(),title:"Lorem ipsum",icon:"folder",color:C[2]};
+ const f2={id:id(),title:"Dolor sit amet",icon:"briefcase",color:C[1]};
+ D.folders.push(f1,f2);
+ D.notes.push(
+  mk("Lorem ipsum note","note",{folder:f1.id,body:"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\n\nUt enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."}),
+  mk("Dolor sit checklist","checklist",{folder:f1.id,items:tasks(["Lorem ipsum dolor sit amet","Consectetur adipiscing elit","Sed do eiusmod tempor","Incididunt ut labore"])}),
+  mk("Amet consectetur note","note",{folder:f2.id,body:"Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.\n\nExcepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."}),
+  mk("Adipiscing checklist","checklist",{folder:f2.id,items:tasks(["Nemo enim ipsam voluptatem","Quia voluptas sit aspernatur","Neque porro quisquam est","Ut enim ad minima veniam"])}),
+  mk("Tempor incididunt","note",{body:"Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam.\n\nNemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit."}),
+  mk("Magna aliqua checklist","checklist",{due:at(2,17),items:tasks(["Ut labore et dolore","Magna aliqua ut enim","Minim veniam quis nostrud","Exercitation ullamco"])}));
+ D.colorVersion=2;
+ const withReminder=D.notes.find(n=>n.folder===f2.id&&n.kind==="note");
+ void (async()=>{
+  try{
+   const linked=await api.reminderSave({title:"Lorem ipsum reminder",details:"Consectetur adipiscing elit, sed do eiusmod tempor incididunt.",dueAt:at(1,9),alarms:[at(1,8,30)]});
+   withReminder.reminderId=linked.id;save();
+   await api.reminderSave({title:"Dolor sit amet reminder",details:"Ut enim ad minim veniam, quis nostrud exercitation.",dueAt:at(3,14),alarms:[]});
+   await refreshReminderState();
+   if(ui.v==="editor")render();
+  }catch{}
+ })();
+ save();
+}
+(async()=>{const [d,label]=await Promise.all([api.load(),api.appIconVisibilityLabel()]);appIconVisibilityLabel=label;if(d){D={...d,set:{...D.set,...d.set,opacity:d.set?.opacity??d.set?.tint??D.set.opacity,hideAppIcon:d.set?.hideAppIcon!==false}};delete D.set.tint;
+ delete D.set.theme;
+ delete D.set.mode;
+ for(const note of D.notes){
+  delete note.mode;
+  note.kind=note.kind==="checklist"?"checklist":(note.items.length&&!(note.body??"").trim()?"checklist":"note");
+ }
+ }else{seedSamples()}
+ applyColorDefaults();save();
+ render();startUpdates()})();
+</script></body></html>

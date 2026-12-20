@@ -1,0 +1,83 @@
+<div id="edge-editor-options" class="viz-carousel viz-dotted-background" aria-label="Expanded editor layouts">
+  <section data-variant="Inline details">
+    <div class="editor">
+      <div class="breadcrumb"><i data-lucide="folder" aria-hidden="true"></i> Projects</div>
+      <div data-slot="title"></div>
+      <div data-slot="writing"></div>
+      <details><summary>Item details</summary><div data-slot="details"></div></details>
+    </div>
+  </section>
+  <section data-variant="Side inspector" hidden>
+    <div class="editor">
+      <div class="breadcrumb"><i data-lucide="folder" aria-hidden="true"></i> Projects</div>
+      <div class="split">
+        <div><div data-slot="title"></div><div data-slot="writing"></div></div>
+        <aside aria-label="Item details"><h3>Item details</h3><div data-slot="details"></div></aside>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Writing and details tabs" hidden>
+    <div class="editor">
+      <div class="breadcrumb"><i data-lucide="folder" aria-hidden="true"></i> Projects</div>
+      <div data-slot="title"></div>
+      <div class="tabs" aria-label="Editor sections"><button type="button" aria-pressed="true" data-section="writing">Writing</button><button type="button" aria-pressed="false" data-section="details">Item details</button></div>
+      <div data-slot="writing"></div>
+      <div data-slot="details" hidden></div>
+    </div>
+  </section>
+</div>
+<template id="edge-editor-title"><label class="item-title"><i data-lucide="file-text" aria-hidden="true"></i><input aria-label="Item title" value="Launch plan"></label></template>
+<template id="edge-editor-writing"><textarea aria-label="Note body">Confirm the release date with Sam.
+Send the final installer links to the team.
+Update the announcement after testing.</textarea></template>
+<template id="edge-editor-details">
+  <div class="fields">
+    <label>Folder<select><option>Projects</option><option>No folder</option><option>Personal</option></select></label>
+    <label>Deadline<input type="datetime-local"></label>
+    <label>Icon<select><option>Note</option><option>Bookmark</option><option>Bell</option></select></label>
+    <label class="color-field">Color<input type="color" value="#55a9a4"></label>
+    <details><summary>Reminder</summary><label>Remind me at <input type="datetime-local"></label></details>
+    <button type="button" class="delete-item">Delete item</button>
+  </div>
+</template>
+<style>
+#edge-editor-options > section {min-height:480px;padding:12px 0;color:#f4f5f6;color-scheme:dark;font:14px system-ui}
+#edge-editor-options .editor {background:#17181a;border:1px solid #494b4f;border-radius:20px;padding:16px}
+#edge-editor-options .breadcrumb {display:flex;align-items:center;gap:7px;color:#c5c7ca;margin-bottom:12px}
+#edge-editor-options .item-title {display:flex;align-items:center;gap:10px;margin-bottom:12px}
+#edge-editor-options input,#edge-editor-options select,#edge-editor-options textarea,#edge-editor-options button {font:inherit;color:inherit;box-sizing:border-box}
+#edge-editor-options .item-title input {background:transparent;border:0;font-weight:650;font-size:20px;padding:6px 0;min-width:0;width:100%}
+#edge-editor-options textarea {width:100%;display:block;min-height:170px;resize:vertical;background:#101113;border:1px solid #393b40;border-radius:12px;padding:12px;line-height:1.55}
+#edge-editor-options .split {display:grid;grid-template-columns:minmax(0,1fr) minmax(180px, .55fr);gap:16px}
+#edge-editor-options aside {border-left:1px solid #393b40;padding-left:16px}
+#edge-editor-options h3 {font-size:14px;margin:0 0 10px}
+#edge-editor-options .fields {display:grid;gap:9px}
+#edge-editor-options .fields label {display:grid;gap:4px;color:#d4d6da}
+#edge-editor-options .fields :is(input,select) {width:100%;min-width:0;border:1px solid #4a4c51;border-radius:8px;background:#202124;padding:6px}
+#edge-editor-options .fields .color-field {display:flex;align-items:center;gap:10px}
+#edge-editor-options .color-field input {width:34px;height:26px;padding:2px}
+#edge-editor-options details {margin-top:10px;border-top:1px solid #393b40;padding-top:8px}
+#edge-editor-options summary {padding:4px 0}
+#edge-editor-options summary + div {margin-top:8px}
+#edge-editor-options .tabs {display:flex;gap:8px;margin-bottom:12px}
+#edge-editor-options button {background:#282a2e;border:1px solid #4a4c51;border-radius:8px;padding:6px 10px}
+#edge-editor-options button[aria-pressed=true] {background:#3a3c42}
+#edge-editor-options .delete-item {justify-self:start;color:#ffacb4}
+@media(max-width:470px){#edge-editor-options .split{grid-template-columns:1fr}#edge-editor-options aside{padding:12px 0 0;border-left:0;border-top:1px solid #393b40}#edge-editor-options > section{min-height:670px}}
+</style>
+<script>
+{
+ const root=document.getElementById("edge-editor-options");
+ for(const slot of root.querySelectorAll("[data-slot]")){
+  const template=document.getElementById("edge-editor-"+slot.dataset.slot);
+  slot.append(template.content.cloneNode(true));
+ }
+ for(const tab of root.querySelectorAll("[data-section]")){
+  tab.addEventListener("click",()=>{
+   const section=tab.closest("section");
+   for(const button of section.querySelectorAll("[data-section]"))button.setAttribute("aria-pressed",String(button===tab));
+   for(const slot of section.querySelectorAll('[data-slot="writing"],[data-slot="details"]'))slot.hidden=slot.dataset.slot!==tab.dataset.section;
+  });
+ }
+}
+</script>

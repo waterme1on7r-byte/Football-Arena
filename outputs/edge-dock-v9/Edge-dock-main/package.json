@@ -1,0 +1,63 @@
+{
+  "name": "edge-dock",
+  "productName": "Edge Dock",
+  "version": "0.6.0",
+  "description": "Edge Dock",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.edgedock.app",
+    "productName": "Edge Dock",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "dock.css",
+      "icon-pack.js",
+      "reminders.js",
+      "reminder-controller.js",
+      "reminder-alert.html",
+      "reminder-alert.css",
+      "reminder-alert.js",
+      "reminder-dock.js",
+      "updater.js",
+      "assets/**"
+    ],
+    "mac": {
+      "icon": "build/pin-and-ping.icns",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/pin-and-ping.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "installerIcon": "build/pin-and-ping.ico",
+      "uninstallerIcon": "build/pin-and-ping.ico",
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true
+    },
+    "dmg": {
+      "icon": "build/pin-and-ping.icns"
+    }
+  }
+}

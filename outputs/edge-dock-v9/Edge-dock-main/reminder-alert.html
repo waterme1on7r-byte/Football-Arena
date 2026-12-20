@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'">
+  <title>Edge Dock Reminders</title>
+  <link rel="stylesheet" href="reminder-alert.css">
+</head>
+<body>
+  <main id="reminder-card" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" tabindex="-1" hidden>
+    <header><span class="alert-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zm5 3h4"/></svg></span>
+      <div><p id="alert-context"></p><h1 id="alert-title"></h1></div>
+    </header>
+    <p id="alert-details" hidden></p>
+    <div id="alert-rows"></div>
+    <footer id="alert-actions"></footer>
+  </main>
+  <script src="reminder-alert.js"></script>
+</body>
+</html>

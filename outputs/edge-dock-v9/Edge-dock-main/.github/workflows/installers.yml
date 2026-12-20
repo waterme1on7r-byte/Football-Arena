@@ -1,0 +1,105 @@
+name: Build and publish installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag, such as 0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: windows-x64
+            extension: exe
+            arguments: --win nsis --x64
+          - runner: macos-15-intel
+            target: macos-universal
+            extension: dmg
+            arguments: --mac dmg --universal
+    runs-on: ${{ matrix.runner }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      INSTALLER_TARGET: ${{ matrix.target }}
+      INSTALLER_EXTENSION: ${{ matrix.extension }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify release version
+        run: node -e "if (require('./package.json').version !== process.env.RELEASE_TAG) process.exit(1)"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build installer
+        run: npm run dist -- ${{ matrix.arguments }} --publish never
+      - name: Verify Windows app architecture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = [System.IO.File]::ReadAllBytes((Resolve-Path 'dist/win-unpacked/Edge Dock.exe').Path)
+          $peOffset = [BitConverter]::ToInt32($exe, 0x3c)
+          if ([BitConverter]::ToUInt16($exe, $peOffset + 4) -ne 0x8664) {
+            throw 'The packaged application is not Windows x64.'
+          }
+      - name: Verify macOS installer and app architectures
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dmg=(dist/*.dmg)
+          mount_point="$(mktemp -d)"
+          hdiutil verify "${dmg[0]}"
+          hdiutil attach "${dmg[0]}" -mountpoint "$mount_point" -nobrowse -readonly
+          trap 'hdiutil detach "$mount_point"' EXIT
+          app="$mount_point/Edge Dock.app/Contents"
+          lipo "$app/MacOS/Edge Dock" -verify_arch x86_64 arm64
+          lipo "$app/Frameworks/Electron Framework.framework/Versions/A/Electron Framework" -verify_arch x86_64 arm64
+      - name: Stage installer
+        shell: bash
+        run: |
+          installers=(dist/*."$INSTALLER_EXTENSION")
+          if [[ ${#installers[@]} -ne 1 || ! -f "${installers[0]}" ]]; then
+            echo "Expected exactly one $INSTALLER_EXTENSION installer" >&2
+            exit 1
+          fi
+          mkdir installers
+          cp "${installers[0]}" "installers/Edge-Dock-$RELEASE_TAG-$INSTALLER_TARGET.$INSTALLER_EXTENSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: installers/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Attach both installers to the existing release
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" \
+            "installers/Edge-Dock-$RELEASE_TAG-windows-x64.exe" \
+            "installers/Edge-Dock-$RELEASE_TAG-macos-universal.dmg" \
+            --repo "$GITHUB_REPOSITORY"
