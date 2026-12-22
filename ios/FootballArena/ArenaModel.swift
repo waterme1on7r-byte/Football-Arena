@@ -30,6 +30,7 @@ final class ArenaModel: ObservableObject {
     @Published var rules: WKContentRuleList?
     var deleted = Set(prefs.stringArray(forKey:"removed") ?? [])
     init() {
+        _ = Routing.shared
         let data = Bundle.main.url(forResource:"sites",withExtension:"json").flatMap { try? Data(contentsOf:$0) }
         let saved = prefs.data(forKey:"sites").flatMap { try? JSONDecoder().decode([ArenaSite].self,from:$0) }
         sites = saved ?? data.flatMap { try? JSONDecoder().decode(Catalog.self,from:$0).sites } ?? []
@@ -50,7 +51,13 @@ final class ArenaModel: ObservableObject {
         }
         pages.append(page)
         page.configure(rules)
-        page.load(url)
+        Task { @MainActor [weak page] in
+            let r = Routing.shared
+            for _ in 0..<40 where r.mode != "off" && !r.ready && r.failure.isEmpty {
+                try? await Task.sleep(for:.milliseconds(50))
+            }
+            page?.load(url)
+        }
     }
     func close(_ id: String) {
         pages.first(where: {$0.id == id})?.stop()

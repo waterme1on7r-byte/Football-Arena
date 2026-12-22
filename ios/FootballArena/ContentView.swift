@@ -54,10 +54,7 @@ struct ContentView: View {
     }
     var header: some View {
         HStack(spacing:12) {
-            Image(systemName:"sportscourt").padding(4).overlay(Capsule().stroke(gold,lineWidth:2))
-            Text("Football Arena").font(.custom(brand,size:26).weight(.heavy)).lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(LinearGradient(colors:[.yellow,gold,.white],startPoint:.leading,endPoint:.trailing))
-            Spacer(minLength:0)
+            DPIButton()
             Menu {
                 Picker(tr("Yerleşim","Layout"),selection:$columns) {
                     Text(tr("Otomatik","Auto")).tag(0)
@@ -67,8 +64,14 @@ struct ContentView: View {
             } label: { Image(systemName:"square.grid.2x2") }
             Button { settings = true } label: { Image(systemName:"gearshape") }
             Button { m.editor = ArenaSite(name:"",url:"https://") } label: { Image(systemName:"plus").bold().padding(8).background(gold,in:RoundedRectangle(cornerRadius:8)).foregroundColor(ink) }
+            Spacer(minLength:0)
+            HStack(spacing:6) {
+                ArenaMark().frame(width:30,height:30)
+                Text("Football Arena").font(.custom(brand,size:27).weight(.heavy)).lineLimit(1).minimumScaleFactor(0.55)
+                    .foregroundStyle(LinearGradient(colors:[Color(red:1,green:0.89,blue:0.6),gold,.white],startPoint:.leading,endPoint:.trailing))
+            }
         }.padding(.horizontal,12).frame(height:50).foregroundColor(gold)
-        .background(LinearGradient(colors:[gold.opacity(0.11),ink],startPoint:.leading,endPoint:.trailing))
+        .background(LinearGradient(colors:[gold.opacity(0.11),ink],startPoint:.trailing,endPoint:.leading))
         .overlay(alignment:.bottom) { Rectangle().fill(gold.opacity(0.45)).frame(height:1) }
     }
     var tabs: some View {

@@ -25,10 +25,43 @@ struct SettingsView: View {
     @AppStorage("desktop") var desktop = false
     @State var mode: Lock?
     @State var enabled = Lock.exists
+    @State private var tab = 0
+    @Environment(\.horizontalSizeClass) private var width
+    private var names: [String] {
+        [tr("Uygulama","App"),tr("Ses ve Video","Audio & Video"),tr("Bağlantılar","Links"),tr("Ağ","Network")]
+    }
+    private var categories: some View {
+        ForEach(names.indices,id:\.self) { i in
+            Button { tab = i } label: {
+                Text(names[i]).font(.subheadline.bold()).lineLimit(1)
+                    .foregroundColor(tab == i ? gold : .secondary)
+                    .padding(.horizontal,12).frame(minHeight:44)
+                    .frame(maxWidth:width == .regular ? .infinity : nil,alignment:.leading)
+                    .background(tab == i ? Color.white.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:9))
+            }
+        }
+    }
     var body: some View {
-        NavigationStack {
+        VStack(spacing:0) {
+            HStack {
+                Text(tr("AYARLAR","SETTINGS")).font(.custom(brand,size:26)).foregroundColor(gold)
+                Spacer()
+                Button { dismiss() } label: { Image(systemName:"xmark").frame(width:44,height:44) }
+                    .accessibilityLabel(tr("Kapat","Close"))
+            }.padding(.horizontal,18).padding(.vertical,6).background(panel)
+            Divider()
+            if width != .regular {
+                ScrollView(.horizontal,showsIndicators:false) { HStack { categories }.padding(8) }
+            }
+            HStack(spacing:0) {
+                if width == .regular {
+                    VStack { categories; Spacer() }.padding(10).frame(width:168)
+                    Divider()
+                }
             Form {
-                Section(tr("Uygulama","App")) {
+                if tab == 0 {
+                Section(tr("Genel","General")) {
+                    LabeledContent(tr("Sürüm","Version"),value:Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
                     Picker(tr("Dil","Language"),selection:$language) {
                         Text("Türkçe").tag("tr")
                         Text("English").tag("en")
@@ -40,24 +73,44 @@ struct SettingsView: View {
                         Button(tr("Kod Girin","Enter code")) { mode = enabled ? .change : .create }
                     }.buttonStyle(.borderless)
                 }.listRowBackground(panel)
-                Section(tr("Ağ","Network")) {
+                } else if tab == 1 {
+                    Section(tr("Görüntü","Display")) {
+                        Toggle(tr("Yeni sayfalarda masaüstü görünümü","Desktop mode for new pages"),isOn:$desktop)
+                    }.listRowBackground(panel)
+                    Section(tr("Oynatma","Playback")) {
+                        if m.pages.isEmpty { Text(tr("Açık sayfa yok","No open pages")).foregroundColor(.secondary) }
+                        ForEach(m.pages) { page in PlaybackRow(page:page) }
+                    }.listRowBackground(panel)
+                } else if tab == 3 {
+                Section(tr("Bağlantı","Connection")) { NetworkPanel() }.listRowBackground(panel)
+                Section(tr("Gizlilik","Privacy")) {
                     Toggle(tr("Reklam engelleme","Block ads"),isOn:Binding(get:{ !noBlock },set:{ noBlock = !$0; m.applyFilters() }))
                     Toggle(tr("Otomatik atla","Auto-skip"),isOn:Binding(get:{ !noSkip },set:{ noSkip = !$0; m.applyFilters() }))
-                    Toggle(tr("Yeni sayfalarda masaüstü görünümü","Desktop mode for new pages"),isOn:$desktop)
                     Button(tr("Önbelleği temizle","Clear cache")) {
                         WKWebsiteDataStore.default().removeData(ofTypes:[WKWebsiteDataTypeDiskCache,WKWebsiteDataTypeMemoryCache],modifiedSince:.distantPast) {}
                     }
                 }.listRowBackground(panel)
+                } else {
                 Section(tr("Bağlantılar","Links")) {
                     Button(tr("Bağlantıları güncelle","Update links")) { Task { await m.refresh() } }
                     ForEach(m.sites) { s in
                         Button(s.name) { dismiss(); DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { m.editor = s } }
                     }
                 }.listRowBackground(panel)
-            }.scrollContentBackground(.hidden).background(ink)
-            .navigationTitle(tr("Ayarlar","Settings")).toolbar { Button(tr("Kapat","Close")) { dismiss() } }
+                }
+            }.id(tab).scrollContentBackground(.hidden).background(Color.white.opacity(0.035))
+            }
+        }.background(ink).tint(gold)
             .sheet(item:$mode) { action in Keypad(mode:action) { enabled = Lock.exists; mode = nil } }
-        }
+    }
+}
+private struct PlaybackRow: View {
+    @ObservedObject var page: Page
+    var body: some View {
+        Toggle(page.title,isOn:Binding(get:{ !page.muted },set:{ playing in
+            page.muted = !playing
+            page.web.setAllMediaPlaybackSuspended(!playing,completionHandler:nil)
+        }))
     }
 }
 struct SiteEditor: View {
