@@ -10,6 +10,7 @@ final class Routing: ObservableObject {
     @Published var size = prefs.integer(forKey:"fragment") == 0 ? 16 : prefs.integer(forKey:"fragment")
     @Published var records = !prefs.bool(forKey:"tcpOnly")
     @Published var count = 0
+    @Published var responses = 0
     @Published var split = 0
     @Published var errors = 0
     @Published var last = ""
@@ -23,10 +24,12 @@ final class Routing: ObservableObject {
         start()
     }
     func select(_ value:String) {
+        guard value != mode else { return }
+        let restart = value == "off" || !ready
         mode = value
         prefs.set(value,forKey:"routing")
         learned.removeAll()
-        start()
+        if restart { start() }
     }
     func start() {
         listener?.cancel()
@@ -98,7 +101,8 @@ private final class Tunnel {
     func send(_ data:Data,to c:NWConnection,then:@escaping (Tunnel)->Void) {
         c.send(content:data,completion:.contentProcessed { [weak self,weak c] e in
             guard let self, !self.closed, let c, c === self.client || c === self.remote else { return }
-            if let e { self.finish(e.localizedDescription) } else { then(self) }
+            if let e, c === self.remote, !self.streaming { self.retry(e.localizedDescription) }
+            else if let e { self.finish(e.localizedDescription) } else { then(self) }
         })
     }
     func header(_ prior:Data,_ auth:String) {
@@ -185,6 +189,8 @@ private final class Tunnel {
         c.receive(minimumIncompleteLength:1,maximumLength:65536) { [weak self,weak c] data,_,_,_ in
             guard let self, let c, self.remote === c, !self.closed else { return }
             guard let data,!data.isEmpty else { self.retry("No response"); return }
+            if data.first == 21 && self.canRetry { self.retry("TLS alert"); return }
+            self.router.responses += 1
             self.streaming = true
             if self.fragmented && data.first == 22 { self.router.learned[self.host] = Date().addingTimeInterval(14400) }
             self.hello = Data()
@@ -192,9 +198,14 @@ private final class Tunnel {
             self.pump(self.client,c)
         }
     }
+    // Never replay a buffer containing additional records (including 0-RTT data).
+    var canRetry: Bool {
+        !fragmented && router.mode == "auto" && hello.count > 5 && hello[5] == 1 &&
+            hello.count == 5 + Int(hello[3])*256 + Int(hello[4])
+    }
     func retry(_ error:String) {
         remote?.cancel()
-        if !fragmented && router.mode == "auto" { connect(true) }
+        if canRetry { connect(true) }
         else { router.learned[host] = nil; finish(error) }
     }
     func pump(_ from:NWConnection,_ to:NWConnection) {

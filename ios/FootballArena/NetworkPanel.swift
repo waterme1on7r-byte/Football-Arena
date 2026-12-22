@@ -51,6 +51,7 @@ struct NetworkPanel: View {
                 .onChange(of:r.records) { _,v in prefs.set(!v,forKey:"tcpOnly") }
             Text(tr("Kapalıyken TCP yazımı bölünür. Şifreli DNS için yedek çözümleyici Cloudflare.","Off splits TCP writes. Cloudflare is the fallback for encrypted DNS.")).font(.footnote).foregroundColor(.secondary)
             LabeledContent(tr("Bağlantılar","Connections"),value:String(r.count))
+            LabeledContent(tr("Sunucu yanıtları","Server responses"),value:String(r.responses))
             LabeledContent(tr("Parçalanan","Fragmented"),value:String(r.split))
             LabeledContent(tr("Hatalar","Errors"),value:String(r.errors))
             if !r.failure.isEmpty { Text(r.failure).foregroundColor(.red) }
