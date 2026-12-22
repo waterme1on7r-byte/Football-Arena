@@ -32,14 +32,16 @@ final class Page: NSObject, ObservableObject, Identifiable, WKNavigationDelegate
         location = site.url
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        config.allowsPictureInPictureMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsPictureInPictureMediaPlayback = !prefs.bool(forKey:"noPiP")
+        config.mediaTypesRequiringUserActionForPlayback = prefs.bool(forKey:"noAutoPlay") ? .all : []
         config.defaultWebpagePreferences.preferredContentMode = prefs.bool(forKey:"desktop") ? .desktop : .recommended
         web = WKWebView(frame:.zero,configuration:config)
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
+        web.allowsBackForwardNavigationGestures = !prefs.bool(forKey:"noSwipe")
+        let zoom = prefs.integer(forKey:"zoomPercent")
+        if (50...200).contains(zoom) { web.pageZoom = CGFloat(zoom)/100 }
         web.scrollView.contentInsetAdjustmentBehavior = .never
         observation = web.observe(\.url,options:[.new]) { [weak self] view,_ in
             if let url = view.url, url.host != nil { self?.location = url.absoluteString }

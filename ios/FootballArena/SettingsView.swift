@@ -23,6 +23,13 @@ struct SettingsView: View {
     @AppStorage("noBlock") var noBlock = false
     @AppStorage("noSkip") var noSkip = false
     @AppStorage("desktop") var desktop = false
+    @AppStorage("compactLinks") var compact = true
+    @AppStorage("hideFooter") var hideFooter = false
+    @AppStorage("zoomPercent") var zoom = 100
+    @AppStorage("noPiP") var noPiP = false
+    @AppStorage("noAutoPlay") var noAutoPlay = false
+    @AppStorage("noSwipe") var noSwipe = false
+    @AppStorage("columns") var columns = 0
     @State var mode: Lock?
     @State var enabled = Lock.exists
     @State private var tab = 0
@@ -73,7 +80,20 @@ struct SettingsView: View {
                         Button(tr("Kod Girin","Enter code")) { mode = enabled ? .change : .create }
                     }.buttonStyle(.borderless)
                 }.listRowBackground(panel)
+                Section(tr("Görünüm","Appearance")) {
+                    Toggle(tr("Küçük site düğmeleri","Compact site buttons"),isOn:$compact)
+                    Toggle(tr("Alt çubuğu gizle","Hide footer"),isOn:$hideFooter)
+                    Picker(tr("Sütun sayısı","Columns"),selection:$columns) {
+                        Text(tr("Otomatik","Auto")).tag(0)
+                        ForEach(1...4,id:\.self) { Text(String($0)).tag($0) }
+                    }
+                }.listRowBackground(panel)
                 } else if tab == 1 {
+                    Section(tr("Yeni sayfalar","New pages")) {
+                        Toggle(tr("Resim içinde resim","Picture in Picture"),isOn:Binding(get:{ !noPiP },set:{ noPiP = !$0 }))
+                        Toggle(tr("Otomatik oynatma","Autoplay"),isOn:Binding(get:{ !noAutoPlay },set:{ noAutoPlay = !$0 }))
+                        Stepper(tr("Yakınlaştırma","Zoom") + "  \(zoom)%",value:$zoom,in:50...200,step:10)
+                    }.listRowBackground(panel)
                     Section(tr("Görüntü","Display")) {
                         Toggle(tr("Yeni sayfalarda masaüstü görünümü","Desktop mode for new pages"),isOn:$desktop)
                     }.listRowBackground(panel)
@@ -92,6 +112,10 @@ struct SettingsView: View {
                 }.listRowBackground(panel)
                 } else {
                 Section(tr("Bağlantılar","Links")) {
+                    Toggle(tr("Kaydırarak geri / ileri git","Swipe back and forward"),isOn:Binding(get:{ !noSwipe },set:{ enabled in
+                        noSwipe = !enabled
+                        m.pages.forEach { $0.web.allowsBackForwardNavigationGestures = enabled }
+                    }))
                     Button(tr("Bağlantıları güncelle","Update links")) { Task { await m.refresh() } }
                     ForEach(m.sites) { s in
                         Button(s.name) { dismiss(); DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { m.editor = s } }

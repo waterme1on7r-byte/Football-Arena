@@ -16,6 +16,9 @@ struct ContentView: View {
     @EnvironmentObject var m: ArenaModel
     @AppStorage("columns") var columns = 0
     @AppStorage("language") var language = ""
+    @AppStorage("hideFooter") var hideFooter = false
+    @AppStorage("compactLinks") var compact = true
+    @State var quick = false
     @State var settings = false
     @State var immersive = false
     @State var locked = Lock.exists
@@ -24,10 +27,11 @@ struct ContentView: View {
             if language.isEmpty { Languages() }
             else if locked { Keypad(mode:.unlock) { locked = false } }
             else {
+                GeometryReader { screen in
                 VStack(spacing:0) {
                     if !immersive {
-                        header
-                        tabs
+                        header.padding(.leading,screen.safeAreaInsets.leading).padding(.trailing,screen.safeAreaInsets.trailing)
+                        tabs.padding(.trailing,screen.safeAreaInsets.trailing)
                     }
                     if m.pages.isEmpty {
                         VStack(spacing:12) {
@@ -36,7 +40,7 @@ struct ContentView: View {
                             Text(tr("Yan yana izlemek için birden fazla site açın.","Open several sites to watch side by side.")).font(.footnote).foregroundColor(.secondary)
                         }.frame(maxWidth:.infinity,maxHeight:.infinity)
                     } else { grid }
-                    if !immersive {
+                    if !immersive && !hideFooter {
                         Divider()
                         HStack {
                             Button { Task { await m.refresh() } } label: { Label(tr("Güncelle","Update"),systemImage:"arrow.clockwise") }
@@ -44,36 +48,73 @@ struct ContentView: View {
                             Text("howl.dev").tracking(3).foregroundColor(gold)
                             Spacer()
                             Text(m.status.isEmpty ? tr("Hazır","Ready") : m.status).lineLimit(1)
-                        }.font(.caption).padding(9)
+                        }.font(.system(size:10)).padding(.horizontal,10).frame(height:20)
+                            .padding(.bottom,screen.safeAreaInsets.bottom > 0 ? 8 : 0)
                     }
-                }.sheet(isPresented:$settings) { SettingsView() }
+                }.ignoresSafeArea(.container,edges:[.horizontal,.bottom])
+                .statusBarHidden(true).persistentSystemOverlays(.hidden)
+                .onChange(of:m.large) { _,id in if id == nil { immersive = false } }
+                }
+                .sheet(isPresented:$settings) { SettingsView() }
                 .sheet(item:$m.editor) { SiteEditor(site:$0) }
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(ink.ignoresSafeArea())
         .preferredColorScheme(.dark).tint(gold)
     }
     var header: some View {
-        HStack(spacing:12) {
-            DPIButton()
-            Menu {
-                Picker(tr("Yerleşim","Layout"),selection:$columns) {
-                    Text(tr("Otomatik","Auto")).tag(0)
-                    ForEach(1...4,id:\.self) { Text("\($0)").tag($0) }
-                }
-                Button(tr("Tümünü kapat","Close all"),role:.destructive) { m.pages.map(\.id).forEach(m.close) }
-            } label: { Image(systemName:"square.grid.2x2") }
-            Button { settings = true } label: { Image(systemName:"gearshape") }
-            Button { m.editor = ArenaSite(name:"",url:"https://") } label: { Image(systemName:"plus").bold().padding(8).background(gold,in:RoundedRectangle(cornerRadius:8)).foregroundColor(ink) }
-            Spacer(minLength:0)
-            HStack(spacing:6) {
-                ArenaMark().frame(width:30,height:30)
-                Text("Football Arena").font(.custom(brand,size:27).weight(.heavy)).lineLimit(1).minimumScaleFactor(0.55)
+        HStack(spacing:6) {
+            HStack(spacing:5) {
+                ArenaMark().frame(width:27,height:27)
+                Text("Football Arena").font(.system(size:19,weight:.black,design:.default).width(.condensed))
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(LinearGradient(colors:[Color(red:1,green:0.89,blue:0.6),gold,.white],startPoint:.leading,endPoint:.trailing))
             }
-        }.padding(.horizontal,12).frame(height:50).foregroundColor(gold)
-        .background(LinearGradient(colors:[gold.opacity(0.11),ink],startPoint:.trailing,endPoint:.leading))
+            Spacer(minLength:0)
+            DPIButton()
+            ViewThatFits(in:.horizontal) {
+                controls(wide:true).fixedSize()
+                controls(wide:false).fixedSize()
+            }
+        }.padding(.horizontal,10).frame(height:39).foregroundColor(gold)
+        .background(LinearGradient(colors:[gold.opacity(0.11),ink],startPoint:.leading,endPoint:.trailing))
         .overlay(alignment:.bottom) { Rectangle().fill(gold.opacity(0.45)).frame(height:1) }
     }
+    func controls(wide:Bool) -> some View {
+        HStack(spacing:5) {
+            if wide {
+                HStack(spacing:0) {
+                    ForEach(0...4,id:\.self) { i in
+                        Button { columns = i } label: {
+                            Text(i == 0 ? tr("Otomatik","Auto") : String(i))
+                                .padding(.horizontal,8).frame(minWidth:28,minHeight:29)
+                                .foregroundColor(columns == i ? ink : .white)
+                                .background(columns == i ? gold : panel)
+                        }
+                    }
+                }.clipShape(RoundedRectangle(cornerRadius:7))
+                Button(tr("Tümünü kapat","Close all")) { closeAll() }
+                    .padding(.horizontal,8).frame(height:29).background(panel,in:RoundedRectangle(cornerRadius:7))
+            } else {
+                Menu {
+                    Picker(tr("Yerleşim","Layout"),selection:$columns) {
+                        Text(tr("Otomatik","Auto")).tag(0)
+                        ForEach(1...4,id:\.self) { Text("\($0)").tag($0) }
+                    }
+                    Button(tr("Tümünü kapat","Close all"),role:.destructive) { closeAll() }
+                } label: { Image(systemName:"square.grid.2x2").font(.body).frame(width:28,height:32) }
+            }
+            Button { settings = true } label: {
+                HStack(spacing:4) { Image(systemName:"gearshape"); if wide { Text(tr("Ayarlar","Settings")) } }
+                    .padding(.horizontal,8).frame(height:29).background(panel,in:RoundedRectangle(cornerRadius:7))
+            }.accessibilityLabel(tr("Ayarlar","Settings"))
+            Button { m.editor = ArenaSite(name:"",url:"https://") } label: {
+                Group { if wide { Text(tr("Site ekle","Add site")) } else { Image(systemName:"plus").bold() } }
+                    .padding(.horizontal,9).frame(height:29).background(gold,in:RoundedRectangle(cornerRadius:7)).foregroundColor(ink)
+            }.accessibilityLabel(tr("Site ekle","Add site"))
+        }.font(.caption.bold()).foregroundColor(.white)
+    }
+    func closeAll() { m.pages.map(\.id).forEach(m.close) }
+    var pinned: [ArenaSite] { m.sites.filter { $0.quick == true } }
     var tabs: some View {
         HStack {
             ScrollView(.horizontal,showsIndicators:false) {
@@ -81,16 +122,42 @@ struct ContentView: View {
                     ForEach(m.sites.filter { $0.quick != true }) { site in chip(site) }
                     ForEach(m.pages.filter { page in !m.sites.contains { $0.id == page.id } }) { page in
                         Button(page.title + "  ＋") { m.editor = ArenaSite(id:page.id,name:page.title,url:page.location) }
-                            .padding(9).background(gold,in:Capsule()).foregroundColor(ink)
+                            .padding(6).background(gold,in:Capsule()).foregroundColor(ink)
                     }
                 }
             }
-            Menu {
-                ForEach(m.sites.filter { $0.quick == true }) { s in
-                    Menu(s.name) { actions(s) }
-                }
-            } label: { Label("\(m.sites.filter { $0.quick == true }.count)",systemImage:"bolt.fill").padding(8).background(gold.opacity(0.12),in:Capsule()) }
-        }.font(.caption.bold()).padding(8)
+            Button { quick = true } label: {
+                HStack(spacing:5) {
+                    Image(systemName:"bolt.fill")
+                    Text("\(pinned.count)").foregroundColor(ink).frame(width:18,height:18).background(gold,in:Circle())
+                    Image(systemName:"chevron.down")
+                }.padding(.horizontal,8).frame(height:29).background(Color(red:0.18,green:0.15,blue:0.1),in:Capsule())
+                .overlay(Capsule().stroke(gold.opacity(0.55)))
+            }.accessibilityLabel(tr("Hızlı erişim","Quick access"))
+            .popover(isPresented:$quick) {
+                VStack(spacing:0) {
+                    Text(tr("Hızlı erişim","Quick access")).font(.headline).foregroundColor(gold).padding(10)
+                    Divider()
+                    ScrollView {
+                        if pinned.isEmpty { Text(tr("Henüz site eklenmedi","No pinned sites")).padding() }
+                        ForEach(pinned) { s in
+                            HStack {
+                                Button { quick = false; m.open(s) } label: {
+                                    HStack {
+                                        Text(s.name).lineLimit(1)
+                                        Spacer()
+                                        if m.pages.contains(where:{ $0.id == s.id }) { Image(systemName:"checkmark").foregroundColor(gold) }
+                                    }.frame(height:44).contentShape(Rectangle())
+                                }.foregroundColor(.white)
+                                Menu { actions(s) } label: { Image(systemName:"ellipsis").frame(width:42,height:44) }
+                            }.padding(.leading,14)
+                            Divider()
+                        }
+                    }
+                }.font(.subheadline.bold()).frame(width:250,height:min(275,CGFloat(max(1,pinned.count))*46+48))
+                .background(panel).presentationBackground(panel).presentationCompactAdaptation(.popover)
+            }
+        }.font(.system(size:compact ? 11 : 12,weight:.semibold)).padding(.horizontal,8).padding(.vertical,4)
     }
     func chip(_ s: ArenaSite) -> some View {
         let active = m.pages.contains { $0.id == s.id }
@@ -98,17 +165,17 @@ struct ContentView: View {
         return HStack(spacing:0) {
             Button { m.open(s) } label: {
                 HStack {
-                    Text(String(s.name.prefix(1))).foregroundColor(ink).frame(width:21,height:21).background(Color(hue:hue,saturation:0.64,brightness:1).gradient,in:Circle())
+                    Text(String(s.name.prefix(1))).foregroundColor(ink).frame(width:compact ? 18 : 21,height:compact ? 18 : 21).background(Color(hue:hue,saturation:0.64,brightness:1).gradient,in:Circle())
                     Text(s.name)
-                }.padding(.leading,7).frame(height:35)
+                }.padding(.leading,7).frame(height:compact ? 29 : 35)
             }
-            Menu { actions(s) } label: { Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:28,height:35) }
+            Menu { actions(s) } label: { Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:compact ? 24 : 28,height:compact ? 29 : 35) }
         }.foregroundColor(active ? gold : .white).background(active ? gold.opacity(0.12) : panel,in:Capsule())
         .overlay(Capsule().stroke(active ? gold : .white.opacity(0.12)).allowsHitTesting(false))
     }
     @ViewBuilder func actions(_ site: ArenaSite) -> some View {
         Button(tr("Aç / Kapat","Open / Close")) { m.open(site) }
-        Button(tr("Düzenle","Edit")) { m.editor = site }
+        Button(tr("Düzenle","Edit")) { quick = false; m.editor = site }
         Button(tr("Sola taşı","Move left")) { m.move(site,-1) }
         Button(tr("Sağa taşı","Move right")) { m.move(site,1) }
         Button(site.quick == true ? tr("Hızlı erişimden çıkar","Unpin") : tr("Hızlı erişime ekle","Pin")) {
@@ -166,7 +233,7 @@ struct Pane: View {
                     Button("−") { page.web.pageZoom = max(0.5,page.web.pageZoom - 0.1) }
                     Button("100%") { page.web.pageZoom = 1 }
                     Button("+") { page.web.pageZoom = min(3,page.web.pageZoom + 0.1) }
-                }.font(.subheadline).padding(.horizontal,11).frame(height:38)
+                }.font(.subheadline).padding(.horizontal,11).frame(height:32)
             }
             if page.loading { ProgressView().progressViewStyle(.linear) }
             WebView(page:page).overlay {
