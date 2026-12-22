@@ -1,0 +1,3 @@
+import SwiftUI
+struct SettingsView:View{@Environment(\.dismiss)var dismiss;@EnvironmentObject var model:ArenaModel;var body:some View{NavigationStack{Form{Section("Uygulama"){Text("Football Arena iOS")};Section("Siteler"){ForEach(model.sites){Text($0.name)}}}.navigationTitle("Ayarlar").toolbar{Button("Kapat"){dismiss()}}}}}
+struct AddSiteView:View{@Environment(\.dismiss)var dismiss;@EnvironmentObject var model:ArenaModel;@State var name="";@State var url="https://";var body:some View{NavigationStack{Form{TextField("Site adı",text:$name);TextField("URL",text:$url).textInputAutocapitalization(.never)}.navigationTitle("Site ekle").toolbar{Button("İptal"){dismiss()};Button("Kaydet"){model.sites.append(ArenaSite(name:name,url:url));dismiss()}.disabled(name.isEmpty)}}}}
