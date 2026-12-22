@@ -1,0 +1,19 @@
+name: FootballArena
+options:
+  bundleIdPrefix: app.footballarena
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  FootballArena:
+    type: application
+    platform: iOS
+    sources:
+      - path: FootballArena
+    resources:
+      - path: ../sites.json
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.footballarena.ios
+      INFOPLIST_KEY_CFBundleDisplayName: Football Arena
+      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.sports
+      SWIFT_VERSION: 5.0
+      TARGETED_DEVICE_FAMILY: "1,2"
