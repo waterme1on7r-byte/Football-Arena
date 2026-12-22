@@ -10,10 +10,12 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -31,13 +33,15 @@ jobs:
       - name: Package IPA for AltStore
         run: |
           APP=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -n 1)
-          test -n "$APP"
+          test -x "$APP/FootballArena"
+          plutil -lint "$APP/Info.plist"
+          cmp sites.json "$APP/sites.json"
           rm -rf Payload FootballArena-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry FootballArena-unsigned.ipa Payload
       - name: Upload IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FootballArena-iOS-AltStore
           path: FootballArena-unsigned.ipa

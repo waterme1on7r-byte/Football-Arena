@@ -9,11 +9,16 @@ targets:
     platform: iOS
     sources:
       - path: FootballArena
-    resources:
       - path: ../sites.json
+        buildPhase: resources
     settings:
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      MARKETING_VERSION: "1.0.3"
+      CURRENT_PROJECT_VERSION: "1"
       PRODUCT_BUNDLE_IDENTIFIER: app.footballarena.ios
       INFOPLIST_KEY_CFBundleDisplayName: Football Arena
       INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.sports
-      SWIFT_VERSION: 5.0
+      SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1,2"
