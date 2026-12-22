@@ -25,6 +25,13 @@ jobs:
           binary=$(find "$PWD/tools" -type f -name xcodegen -print -quit)
           test -x "$binary"
           dirname "$binary" >> "$GITHUB_PATH"
+      - name: Prepare app icon
+        run: |
+          icons=ios/FootballArena/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$icons"
+          echo '{"info":{"author":"xcode","version":1}}' > "$icons/../Contents.json"
+          echo '{"images":[{"filename":"Icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$icons/Contents.json"
+          sips -z 1024 1024 build/icon.png --out "$icons/Icon.png"
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
@@ -43,6 +50,9 @@ jobs:
           test -x "$APP/FootballArena"
           plutil -lint "$APP/Info.plist"
           cmp sites.json "$APP/sites.json"
+          for asset in adskip.js ad-hosts.txt big_shoulders_display.ttf; do
+            test -s "$APP/$asset"
+          done
           rm -rf Payload FootballArena-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
